@@ -224,7 +224,7 @@ The first startup may take time because machine-learning model files may need to
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/Mobasheera/VectorRAG.git
+git clone https://github.com/soham-codex-0601/VectorRAG
 cd VectorRAG
 ```
 
