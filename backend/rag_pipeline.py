@@ -1,38 +1,47 @@
 import hashlib
 
-from .config import (
-    TOP_K_QDRANT,
-    MIN_TRUST_SCORE,
-    MIN_RETRIEVAL_SIMILARITY,
-    MAX_FINAL_EVIDENCE
-)
-
-from .embeddings import (
-    embed_text,
-    embed_texts
-)
-
-from .web_search import (
-    search_web
-)
-
-from .document_processor import (
-    process_url
-)
-
-from .trusted_sources import (
-    get_domain,
-    get_trust_score,
-    get_source_type
-)
-
-from .qdrant_manager import (
-    qdrant_manager
-)
-
-from .verifier import (
-    verify_claim_against_evidence
-)
+try:
+    from .config import (
+        TOP_K_QDRANT,
+        MIN_TRUST_SCORE,
+        MIN_RETRIEVAL_SIMILARITY,
+        MAX_FINAL_EVIDENCE,
+        MAX_CLAIMS_TO_VERIFY,
+        RANDOM_CLAIM_SAMPLING,
+    )
+    from .embeddings import embed_text, embed_texts
+    from .web_search import search_web
+    from .document_processor import process_url
+    from .trusted_sources import get_domain, get_trust_score, get_source_type
+    from .qdrant_manager import qdrant_manager
+    from .text_processor import (
+        extract_claims_from_response,
+        extract_claim_keywords,
+        sanitize_search_query,
+        strip_markdown_formatting,
+    )
+    from .verifier import verify_claim_against_evidence
+except ImportError:
+    from config import (
+        TOP_K_QDRANT,
+        MIN_TRUST_SCORE,
+        MIN_RETRIEVAL_SIMILARITY,
+        MAX_FINAL_EVIDENCE,
+        MAX_CLAIMS_TO_VERIFY,
+        RANDOM_CLAIM_SAMPLING,
+    )
+    from embeddings import embed_text, embed_texts
+    from web_search import search_web
+    from document_processor import process_url
+    from trusted_sources import get_domain, get_trust_score, get_source_type
+    from qdrant_manager import qdrant_manager
+    from text_processor import (
+        extract_claims_from_response,
+        extract_claim_keywords,
+        sanitize_search_query,
+        strip_markdown_formatting,
+    )
+    from verifier import verify_claim_against_evidence
 
 
 # =========================================================
@@ -636,7 +645,9 @@ def build_sources_output(
 # =========================================================
 
 def run_rag(
-    claim
+    claim,
+    context_keywords=None,
+    claim_keywords=None,
 ):
 
     print()
@@ -646,12 +657,22 @@ def run_rag(
     print("Claim:", claim)
     print("=" * 70)
 
+    clean_claim = strip_markdown_formatting(claim) or claim
+    if claim_keywords is None:
+        claim_keywords = extract_claim_keywords(clean_claim)
+
+    search_query = sanitize_search_query(clean_claim)
+    if context_keywords and len(clean_claim.split()) < 8:
+        extra = " ".join(k for k in context_keywords[:3] if k.lower() not in search_query.lower())
+        if extra:
+            search_query = f"{search_query} {extra}".strip()
+
     # =====================================================
     # STEP 1 - LIVE WEB SEARCH
     # =====================================================
 
     search_results = search_web(
-        claim
+        search_query or clean_claim
     )
 
     print(
@@ -680,7 +701,7 @@ def run_rag(
 
     retrieved_evidence = (
         retrieve_from_qdrant(
-            claim
+            clean_claim
         )
     )
 
@@ -796,11 +817,10 @@ def run_rag(
 
     nli_result = (
         verify_claim_against_evidence(
-
-            claim,
-
-            top_evidence
-
+            clean_claim,
+            top_evidence,
+            embed_fn=embed_texts,
+            claim_keywords=claim_keywords,
         )
     )
 
@@ -943,6 +963,24 @@ def run_rag(
                 4
             ),
 
+        "cosine_similarity": nli_result.get("cosine_similarity", 0.0),
+
+        "avg_cosine_similarity": nli_result.get("avg_cosine_similarity", 0.0),
+
+        "keyword_overlap": nli_result.get("keyword_overlap", 0.0),
+
+        "lexical_overlap": nli_result.get("lexical_overlap", 0.0),
+
+        "numeric_consistency": nli_result.get("numeric_consistency"),
+
+        "numeric_conflict": nli_result.get("numeric_conflict", False),
+
+        "hallucination_score": nli_result.get("hallucination_score", 50.0),
+
+        "hallucination_level": nli_result.get("hallucination_level", "UNVERIFIED"),
+
+        "evidence_reason": nli_result.get("evidence_reason", ""),
+
         "evidence":
             top_evidence,
 
@@ -958,4 +996,30 @@ def run_rag(
         "sources":
             sources
 
+    }
+
+
+def run_rag_on_response(answer: str):
+    """Run whole-content chunking, keyword extraction, and claim verification."""
+    extracted = extract_claims_from_response(
+        answer,
+        max_claims=MAX_CLAIMS_TO_VERIFY,
+        randomize_selection=RANDOM_CLAIM_SAMPLING,
+    )
+    keywords = extracted["important_keywords"]
+    results = []
+    for item in extracted["claims"]:
+        res = run_rag(
+            item["claim"],
+            context_keywords=keywords,
+            claim_keywords=item["claim_keywords"],
+        )
+        res["chunk_index"] = item["chunk_index"]
+        res["total_chunks"] = item["total_chunks"]
+        res["matched_keywords"] = item["matched_keywords"]
+        results.append(res)
+    return {
+        "chunks": extracted["chunks"],
+        "important_keywords": keywords,
+        "claims": results,
     }

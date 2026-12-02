@@ -6,15 +6,12 @@ from qdrant_client.models import (
     PointStruct
 )
 
-from .config import (
-    QDRANT_URL,
-    QDRANT_COLLECTION,
-    TOP_K_QDRANT
-)
-
-from .embeddings import (
-    get_embedding_dimension
-)
+try:
+    from .config import QDRANT_URL, QDRANT_COLLECTION, TOP_K_QDRANT
+    from .embeddings import get_embedding_dimension
+except ImportError:
+    from config import QDRANT_URL, QDRANT_COLLECTION, TOP_K_QDRANT
+    from embeddings import get_embedding_dimension
 
 
 class QdrantManager:

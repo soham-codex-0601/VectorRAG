@@ -1,7 +1,10 @@
 import torch
 from sentence_transformers import SentenceTransformer
 
-from .config import EMBEDDING_MODEL
+try:
+    from .config import EMBEDDING_MODEL
+except ImportError:
+    from config import EMBEDDING_MODEL
 
 
 def get_device():

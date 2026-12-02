@@ -34,47 +34,62 @@ chrome.runtime.onInstalled.addListener(async () => {
 chrome.runtime.onStartup.addListener(() => {
     chrome.alarms.create("keepAlive", { periodInMinutes: 0.4 });
 });
-
 // =========================================================
 // ALARM HANDLER (Feature 6 - works when minimized)
+// Only checks the currently active AI tab
 // =========================================================
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name !== "keepAlive") return;
 
     try {
-        const tabs = await chrome.tabs.query({
-            url: [
-                "https://chatgpt.com/*",
-                "https://chat.openai.com/*",
-                "https://gemini.google.com/*",
-                "https://claude.ai/*",
-                "https://copilot.microsoft.com/*"
-            ]
+        // Get only the active tab in the focused window
+        const [tab] = await chrome.tabs.query({
+            active: true,
+            lastFocusedWindow: true
         });
 
-        for (const tab of tabs) {
-            if (!tab.id) continue;
+        if (!tab || !tab.id || !tab.url) return;
 
-            // Skip hidden tabs — their content script timers are
-            // throttled anyway, and the visibility handler will
-            // catch up when the user returns.
-            if (tab.active === false && tab.windowId) {
-                try {
-                    const win = await chrome.windows.get(tab.windowId);
-                    if (!win.focused) {
-                        continue;
-                    }
-                } catch (_) {}
-            }
+        // Supported AI websites
+        const supportedDomains = [
+            "chatgpt.com",
+            "chat.openai.com",
+            "gemini.google.com",
+            "claude.ai",
+            "copilot.microsoft.com"
+        ];
 
-            try {
-                await chrome.tabs.sendMessage(tab.id, {
-                    type: "FORCE_DETECT_LATEST_RESPONSE"
-                }).catch(() => {});
-            } catch (_) {}
+        let hostname;
+
+        try {
+            hostname = new URL(tab.url).hostname;
+        } catch (_) {
+            return;
         }
+
+        // Check whether the active tab is a supported AI website
+        const isSupported = supportedDomains.some(domain =>
+            hostname === domain || hostname.endsWith("." + domain)
+        );
+
+        if (!isSupported) return;
+
+        // Ask only the active tab to detect its latest response
+        try {
+            await chrome.tabs.sendMessage(tab.id, {
+                type: "FORCE_DETECT_LATEST_RESPONSE"
+            });
+        } catch (error) {
+            console.log(
+                "[RAG] Could not contact active tab:",
+                hostname,
+                error.message
+            );
+        }
+
     } catch (error) {
-        console.log("Alarm poll error:", error);
+        console.log("[RAG] Alarm poll error:", error);
     }
 });
 
@@ -112,6 +127,9 @@ async function handleMessage(message) {
         case "AI_RESPONSE_DETECTED":
             return await handleAIResponse(message);
 
+        case "NEW_AI_RESPONSE":
+            return { success: true };
+
         case "UI_RESET":
         // Only forward the reset to the side panel — DO NOT touch storage.
         await sendRuntimeMessage({
@@ -139,7 +157,8 @@ async function handleMessage(message) {
 
         case "RESET_DETECTION_STATE":
             try {
-                const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                let [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+                if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
                 if (tab && tab.id) {
                     await chrome.tabs.sendMessage(tab.id, {
                         type: "RESET_DETECTION_STATE",

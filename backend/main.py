@@ -2,13 +2,22 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from typing import List
+from typing import List, Optional, Dict, Any
+
+import re
+import time
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from bs4 import BeautifulSoup
 
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlparse, parse_qs, unquote
 
 from sentence_transformers import SentenceTransformer
 
@@ -21,28 +30,115 @@ from qdrant_client.models import (
     Filter,
     FieldCondition,
     MatchValue,
+    MatchAny,
     PayloadSchemaType
 )
 
-from verifier import (
-    verify_claim_against_evidence
-)
+try:
+    from .verifier import verify_claim_against_evidence
+    from .config import (
+        QDRANT_URL,
+        QDRANT_COLLECTION,
+        EMBEDDING_MODEL,
+        TOP_K_QDRANT,
+        MAX_WEB_RESULTS,
+        MIN_TRUST_SCORE,
+        CHUNK_SIZE,
+        CHUNK_OVERLAP,
+        MAX_CLAIMS_TO_VERIFY,
+        RANDOM_CLAIM_SAMPLING,
+        MAX_FINAL_EVIDENCE,
+    )
+    from .text_processor import (
+        normalize_unicode_text,
+        strip_markdown_formatting,
+        sanitize_search_query,
+        extract_claims_from_response,
+        extract_claim_keywords,
+    )
+    from .trusted_sources import (
+        get_domain as ts_get_domain,
+        get_trust_score as ts_get_trust_score,
+        get_source_type as ts_get_source_type,
+        is_trusted as ts_is_trusted,
+    )
+except ImportError:
+    from verifier import verify_claim_against_evidence
+    from config import (
+        QDRANT_URL,
+        QDRANT_COLLECTION,
+        EMBEDDING_MODEL,
+        TOP_K_QDRANT,
+        MAX_WEB_RESULTS,
+        MIN_TRUST_SCORE,
+        CHUNK_SIZE,
+        CHUNK_OVERLAP,
+        MAX_CLAIMS_TO_VERIFY,
+        RANDOM_CLAIM_SAMPLING,
+        MAX_FINAL_EVIDENCE,
+    )
+    from text_processor import (
+        normalize_unicode_text,
+        strip_markdown_formatting,
+        sanitize_search_query,
+        extract_claims_from_response,
+        extract_claim_keywords,
+    )
+    from trusted_sources import (
+        get_domain as ts_get_domain,
+        get_trust_score as ts_get_trust_score,
+        get_source_type as ts_get_source_type,
+        is_trusted as ts_is_trusted,
+    )
 
-from config import (
-    QDRANT_URL,
-    QDRANT_COLLECTION,
-    EMBEDDING_MODEL,
-    TOP_K_QDRANT,
-    MAX_WEB_RESULTS,
-    MIN_TRUST_SCORE,
-    CHUNK_SIZE,
-    CHUNK_OVERLAP
-)
+# ============================================================
+# HTTP SESSION WITH POOLING & RETRIES + TTL CACHES
+# ============================================================
 
-import re
-import uuid
+def _build_http_session() -> requests.Session:
+    session = requests.Session()
+    retry = Retry(
+        total=2,
+        backoff_factor=0.35,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET", "POST"],
+    )
+    adapter = HTTPAdapter(max_retries=retry, pool_connections=20, pool_maxsize=20)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
 
-from datetime import datetime
+
+http_session = _build_http_session()
+
+CACHE_TTL_SECONDS = 1800
+_CACHE_LOCK = threading.Lock()
+_SEARCH_CACHE: Dict[str, Any] = {}
+_PAGE_CACHE: Dict[str, Any] = {}
+_CLAIM_CACHE: Dict[str, Any] = {}
+_INDEXED_URLS_CACHE: set = set()
+
+
+def _cache_get(store: Dict[str, Any], key: str):
+    now = time.time()
+    with _CACHE_LOCK:
+        entry = store.get(key)
+        if not entry:
+            return None
+        ts, val = entry
+        if now - ts > CACHE_TTL_SECONDS:
+            store.pop(key, None)
+            return None
+        return val
+
+
+def _cache_set(store: Dict[str, Any], key: str, value: Any, max_entries: int = 500):
+    now = time.time()
+    with _CACHE_LOCK:
+        if len(store) >= max_entries:
+            oldest_key = min(store.keys(), key=lambda k: store[k][0])
+            store.pop(oldest_key, None)
+        store[key] = (now, value)
 
 
 # ============================================================
@@ -349,14 +445,18 @@ initialize_qdrant()
 # CLEAN TEXT
 # ============================================================
 
-def clean_text(text):
-    """Removes emojis and extra whitespace, keeps it safe for processing."""
-    if not text:
-        return ""
-    # Remove all non-ASCII (emojis, special symbols)
-    text = re.sub(r'[^\x00-\x7F]+', ' ', text)
-    text = re.sub(r'\s+', ' ', text).strip()
-    return text
+def clean_text(text, preserve_newlines: bool = False):
+    """Normalize Unicode safely while preserving emojis, symbols, scripts, and formatting."""
+    return normalize_unicode_text(text, preserve_newlines=preserve_newlines)
+
+
+def embed_texts_batch(texts: List[str]) -> List[List[float]]:
+    vectors = embedding_model.encode(
+        texts,
+        normalize_embeddings=True,
+        show_progress_bar=False
+    )
+    return vectors.tolist()
 
 # ============================================================
 # NORMALIZE URL
@@ -403,164 +503,20 @@ def get_domain(url):
 # ============================================================
 
 def get_source_trust(url):
+    weight = ts_get_trust_score(url)
+    if weight <= 0.0:
+        return (None, 0.0)
+    if weight >= 0.90:
+        return ("very_high", weight)
+    if weight >= 0.78:
+        return ("high", weight)
+    if weight >= 0.65:
+        return ("reference", weight)
+    return ("medium", weight)
 
-    domain = get_domain(url)
-
-
-    # --------------------------------------------------------
-    # VERY HIGH TRUST
-    # --------------------------------------------------------
-
-    for trusted_domain in (
-
-        VERY_HIGH_TRUST_DOMAINS
-
-    ):
-
-        if (
-
-            domain == trusted_domain
-
-            or
-
-            domain.endswith(
-                "." + trusted_domain
-            )
-
-        ):
-
-            return (
-
-                "very_high",
-
-                TRUST_LEVELS[
-                    "very_high"
-                ]
-
-            )
-
-
-    # --------------------------------------------------------
-    # HIGH TRUST
-    # --------------------------------------------------------
-
-    for trusted_domain in (
-
-        HIGH_TRUST_DOMAINS
-
-    ):
-
-        if (
-
-            domain == trusted_domain
-
-            or
-
-            domain.endswith(
-                "." + trusted_domain
-            )
-
-        ):
-
-            return (
-
-                "high",
-
-                TRUST_LEVELS[
-                    "high"
-                ]
-
-            )
-
-
-    # --------------------------------------------------------
-    # MEDIUM TRUST
-    # --------------------------------------------------------
-
-    for trusted_domain in (
-
-        MEDIUM_TRUST_DOMAINS
-
-    ):
-
-        if (
-
-            domain == trusted_domain
-
-            or
-
-            domain.endswith(
-                "." + trusted_domain
-            )
-
-        ):
-
-            return (
-
-                "medium",
-
-                TRUST_LEVELS[
-                    "medium"
-                ]
-
-            )
-
-
-    # --------------------------------------------------------
-    # REFERENCE
-    # --------------------------------------------------------
-
-    for trusted_domain in (
-
-        REFERENCE_DOMAINS
-
-    ):
-
-        if (
-
-            domain == trusted_domain
-
-            or
-
-            domain.endswith(
-                "." + trusted_domain
-            )
-
-        ):
-
-            return (
-
-                "reference",
-
-                TRUST_LEVELS[
-                    "reference"
-                ]
-
-            )
-
-
-    return (
-
-        None,
-
-        0.0
-
-    )
-
-
-# ============================================================
-# TRUSTED DOMAIN CHECK
-# ============================================================
 
 def is_trusted_domain(url):
-
-    level, weight = (
-
-        get_source_trust(url)
-
-    )
-
-    return level is not None
+    return ts_is_trusted(url)
 
 
 # ============================================================
@@ -568,144 +524,13 @@ def is_trusted_domain(url):
 # ============================================================
 
 def extract_claims(answer: str):
-    print("=" * 70)
-    print("EXTRACTING CLAIMS FROM RESPONSE:")
-    print(f"Response length: {len(answer)} chars")
-    print(f"Response preview: {answer[:200]}...")
-    print("=" * 70)
-    
-    # STEP 1: Clean emojis and whitespace globally FIRST
-    answer = clean_text(answer)
-    
-    # =========================================================
-    # STEP 2: SPLIT BY NEWLINES FIRST (The Bullet Point Fix)
-    # =========================================================
-    sentences = []
-    
-    # Split by actual line breaks (If AI used bullets, this catches them)
-    raw_lines = answer.split('\n')
-    
-    if len(raw_lines) > 1:
-        for line in raw_lines:
-            line = line.strip()
-            
-            # Skip empty lines or headers (like "Examples of cybercrime:")
-            if not line or line.endswith(':') or len(line) < 15:
-                continue
-                
-            # Remove bullet symbols (e.g., "-", "*", "•")
-            line = re.sub(r'^[-*•●○◆◇■□▪▫]+\s*', '', line)
-            
-            # If it has a dash (e.g., "Phishing – tricking people..."), 
-            # split it into a clean claim
-            if '–' in line or '-' in line:
-                parts = re.split(r'[–-]', line, maxsplit=1)
-                if len(parts) == 2:
-                    # Reassemble: "Phishing tricking people..."
-                    cleaned_claim = f"{parts[0].strip()} {parts[1].strip()}"
-                    if len(cleaned_claim) > 20:
-                        sentences.append(cleaned_claim)
-                        continue
-                else:
-                    sentences.append(line)
-            else:
-                # Standard line
-                if len(line) > 20:
-                    sentences.append(line)
-        
-        if sentences:
-            print(f"Method 0 (newlines/bullets): Found {len(sentences)} sentences")
-    
-    # =========================================================
-    # STEP 3: FALLBACKS (If no newlines were found)
-    # =========================================================
-    if not sentences:
-        # METHOD 1: Split by sentences (periods, exclamation, question)
-        raw_sentences = re.split(r'(?<=[.!?])\s+', answer)
-        
-        if len(raw_sentences) > 1:
-            sentences = [s.strip() for s in raw_sentences if s.strip()]
-            print(f"Method 1 (punctuation): Found {len(sentences)} sentences")
-        else:
-            # METHOD 2: Split by numbered lists (1., 2., etc.)
-            numbered = re.split(r'\d+\.\s+', answer)
-            if len(numbered) > 1:
-                sentences = [s.strip() for s in numbered if s.strip()]
-                print(f"Method 2 (numbered lists): Found {len(sentences)} sentences")
-            else:
-                # METHOD 3: Split by bullet points
-                bullets = re.split(r'[•·●○◆◇■□▪▫\-]\s*', answer)
-                if len(bullets) > 1:
-                    sentences = [s.strip() for s in bullets if s.strip()]
-                    print(f"Method 3 (bullet points): Found {len(sentences)} sentences")
-                else:
-                    # METHOD 4: Split by commas for longer text
-                    if len(answer) > 100:
-                        comma_parts = re.split(r',\s*', answer)
-                        if len(comma_parts) > 1:
-                            grouped = []
-                            current = ""
-                            for part in comma_parts:
-                                if len(current) + len(part) < 100:
-                                    current += part + ", "
-                                else:
-                                    if current:
-                                        grouped.append(current.rstrip(", "))
-                                    current = part + ", "
-                            if current:
-                                grouped.append(current.rstrip(", "))
-                            sentences = grouped
-                            print(f"Method 4 (commas): Found {len(sentences)} groups")
-                        else:
-                            sentences = [answer]
-                            print("Method 5 (fallback): Using whole response")
-                    else:
-                        sentences = [answer]
-                        print("Method 5 (fallback): Using whole response")
-    
-    # =========================================================
-    # STEP 4: CLEAN AND VALIDATE EACH CLAIM
-    # =========================================================
-    claims = []
-    
-    for sentence in sentences:
-        # Clean the sentence again (removes any remaining special chars)
-        sentence = clean_text(sentence)
-        
-        # Skip very short sentences (less than 15 chars)
-        if len(sentence) < 15:
-            continue
-            
-        # Skip questions
-        if sentence.endswith("?"):
-            continue
-            
-        # Skip if it's just a few words
-        word_count = len(sentence.split())
-        if word_count < 3:
-            continue
-        
-        # Skip if it's a duplicate
-        if sentence in claims:
-            continue
-            
-        # Add the claim
-        claims.append(sentence)
-        print(f"  -> Added claim: '{sentence[:50]}...'")
-    
-    # =========================================================
-    # STEP 5: FINAL FALLBACK
-    # =========================================================
-    if not claims and len(answer) > 20:
-        claims.append(answer)
-        print("Using whole response as fallback")
-    
-    print(f"\nTotal claims extracted: {len(claims)}")
-    for i, claim in enumerate(claims):
-        print(f"  Claim {i+1}: {claim[:80]}...")
-    print("=" * 70)
-    
-    return claims[:15]  # Max 15 claims
+    """Extract claims from ALL chunks across the entire generated response."""
+    extracted = extract_claims_from_response(
+        answer,
+        max_claims=MAX_CLAIMS_TO_VERIFY,
+        randomize_selection=RANDOM_CLAIM_SAMPLING,
+    )
+    return [item["claim"] for item in extracted["claims"]]
 
 
 # ============================================================
@@ -785,144 +610,84 @@ def determine_complexity(claim):
 # WEB SEARCH
 # ============================================================
 
+def _unwrap_ddg_url(href: str) -> str:
+    if not href:
+        return ""
+    raw = str(href).strip()
+    if raw.startswith("//"):
+        raw = "https:" + raw
+    try:
+        parsed = urlparse(raw)
+        qs = parse_qs(parsed.query)
+        if "uddg" in qs and qs["uddg"]:
+            return unquote(qs["uddg"][0])
+    except Exception:
+        pass
+    return raw
+
+
 def search_web(query):
 
     sources = []
+    clean_query = sanitize_search_query(query)
+    if not clean_query:
+        return sources
 
+    search_url = "https://html.duckduckgo.com/html/"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://duckduckgo.com/",
+    }
 
-    try:
-
-        search_url = (
-            "https://html.duckduckgo.com/html/"
-        )
-
-
-        response = requests.post(
-
-            search_url,
-
-            data={
-                "q": query
-            },
-
-            headers={
-
-                "User-Agent":
-                    "Mozilla/5.0"
-
-            },
-
-            timeout=15
-
-        )
-
-
-        soup = BeautifulSoup(
-
-            response.text,
-
-            "html.parser"
-
-        )
-
-
-        results = soup.select(
-            ".result"
-        )
-
-
-        for result in results[
-
-            :WEB_RESULTS
-
-        ]:
-
-            link = result.select_one(
-
-                ".result__a"
-
-            )
-
-
-            if not link:
-
-                continue
-
-
-            title = link.get_text(
-
-                " ",
-
-                strip=True
-
-            )
-
-
-            href = link.get(
-                "href"
-            )
-
-
-            snippet_element = (
-
-                result.select_one(
-
-                    ".result__snippet"
-
+    for method in ("GET", "POST"):
+        try:
+            if method == "GET":
+                response = http_session.get(
+                    search_url,
+                    params={"q": clean_query},
+                    headers=headers,
+                    timeout=10,
+                )
+            else:
+                response = http_session.post(
+                    search_url,
+                    data={"q": clean_query},
+                    headers=headers,
+                    timeout=10,
                 )
 
-            )
+            soup = BeautifulSoup(response.text, "html.parser")
+            results = soup.select(".result")
 
+            for result in results[:WEB_RESULTS]:
+                link = result.select_one(".result__a")
+                if not link:
+                    continue
 
-            snippet = ""
+                title = link.get_text(" ", strip=True)
+                href = _unwrap_ddg_url(link.get("href", ""))
+                snippet_element = result.select_one(".result__snippet")
+                snippet = snippet_element.get_text(" ", strip=True) if snippet_element else ""
 
-
-            if snippet_element:
-
-                snippet = (
-
-                    snippet_element
-                    .get_text(
-                        " ",
-                        strip=True
+                if href and href.startswith("http"):
+                    sources.append(
+                        Source(
+                            title=title,
+                            url=normalize_url(href),
+                            snippet=snippet,
+                            source_type="web_search",
+                        )
                     )
-
-                )
-
-
-            if href:
-
-                sources.append(
-
-                    Source(
-
-                        title=title,
-
-                        url=
-                            normalize_url(
-                                href
-                            ),
-
-                        snippet=snippet,
-
-                        source_type=
-                            "web_search"
-
-                    )
-
-                )
-
-
-    except Exception as e:
-
-        print(
-
-            "Web search error:",
-
-            e
-
-        )
-
+            if sources:
+                break
+        except Exception as e:
+            print("Web search error:", e)
 
     return sources
 
@@ -934,47 +699,33 @@ def search_web(query):
 def search_wikipedia(query):
 
     sources = []
-
+    clean_query = sanitize_search_query(query, max_chars=140)
+    if not clean_query:
+        return sources
 
     url = (
-
         "https://en.wikipedia.org/w/api.php"
-
     )
 
-
     params = {
-
-        "action":
-            "query",
-
-        "list":
-            "search",
-
-        "srsearch":
-            query,
-
-        "format":
-            "json",
-
-        "utf8":
-            1,
-
-        "srlimit":
-            5
-
+        "action": "query",
+        "list": "search",
+        "srsearch": clean_query,
+        "format": "json",
+        "utf8": 1,
+        "srlimit": 5
     }
 
 
     try:
 
-        response = requests.get(
+        response = http_session.get(
 
             url,
 
             params=params,
 
-            timeout=10,
+            timeout=8,
 
             headers={
 
@@ -1183,109 +934,92 @@ def retrieve_sources(
     claim,
     complexity
 ):
+    cache_key = sanitize_search_query(claim, max_chars=180).lower()
+    cached = _cache_get(_SEARCH_CACHE, cache_key)
+    if cached is not None:
+        return cached
 
-    # --------------------------------------------------------
-    # WEB SEARCH
-    # --------------------------------------------------------
-
-    web_sources = search_web(
-        claim
-    )
-
-
-    # --------------------------------------------------------
-    # ONLY TRUSTED WEB SOURCES
-    # --------------------------------------------------------
+    # Run DuckDuckGo and Wikipedia searches concurrently for this query
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_web = pool.submit(search_web, claim)
+        fut_wiki = pool.submit(search_wikipedia, claim)
+        web_sources = fut_web.result()
+        wikipedia_sources = fut_wiki.result()
 
     trusted_web_sources = [
-
         source
-
-        for source
-        in web_sources
-
-        if is_trusted_domain(
-            source.url
-        )
-
+        for source in web_sources
+        if is_trusted_domain(source.url)
     ]
 
-
-    # --------------------------------------------------------
-    # WIKIPEDIA
-    # --------------------------------------------------------
-
-    wikipedia_sources = (
-
-        search_wikipedia(
-            claim
-        )
-
-    )
-
-
-    # --------------------------------------------------------
-    # COMBINE
-    # --------------------------------------------------------
-
-    all_sources = (
-
-        trusted_web_sources
-
-        +
-
-        wikipedia_sources
-
-    )
-
-
-    # --------------------------------------------------------
-    # REMOVE DUPLICATES
-    # --------------------------------------------------------
-
-    all_sources = (
-
-        deduplicate_sources(
-            all_sources
-        )
-
-    )
-
-
-    # --------------------------------------------------------
-    # RANK
-    # --------------------------------------------------------
-
-    ranked_sources = (
-
-        rank_sources(
-            all_sources
-        )
-
-    )
-
-
-    return ranked_sources[:10]
+    all_sources = trusted_web_sources + wikipedia_sources
+    all_sources = deduplicate_sources(all_sources)
+    ranked_sources = rank_sources(all_sources)[:10]
+    _cache_set(_SEARCH_CACHE, cache_key, ranked_sources)
+    return ranked_sources
 
 
 # ============================================================
 # FETCH WEB PAGE
 # ============================================================
 
+def _fetch_wikipedia_extract(url: str) -> str:
+    try:
+        parsed = urlparse(url)
+        if "wikipedia.org" not in (parsed.netloc or "").lower() or "/wiki/" not in parsed.path:
+            return ""
+        title = unquote(parsed.path.split("/wiki/", 1)[1]).replace("_", " ").strip()
+        if not title:
+            return ""
+        resp = http_session.get(
+            f"https://{parsed.netloc}/w/api.php",
+            params={
+                "action": "query",
+                "prop": "extracts",
+                "explaintext": 1,
+                "redirects": 1,
+                "titles": title,
+                "format": "json",
+            },
+            headers={
+                "User-Agent": "AdaptiveRAG-HallucinationDetector/6.0 (https://github.com/soham-codex-0601/VectorRAG)"
+            },
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return ""
+        pages = resp.json().get("query", {}).get("pages", {})
+        for page in pages.values():
+            extract = page.get("extract", "")
+            if extract and len(extract.split()) >= 20:
+                return clean_text(extract, preserve_newlines=True)
+    except Exception:
+        pass
+    return ""
+
+
 def fetch_webpage(url):
+    cached = _cache_get(_PAGE_CACHE, url)
+    if cached is not None:
+        return cached
 
     try:
+        wiki_text = _fetch_wikipedia_extract(url)
+        if wiki_text:
+            _cache_set(_PAGE_CACHE, url, wiki_text)
+            return wiki_text
 
-        response = requests.get(
+        response = http_session.get(
 
             url,
 
-            timeout=15,
+            timeout=10,
 
             headers={
 
                 "User-Agent":
-                    "Mozilla/5.0"
+                    "AdaptiveRAG-HallucinationDetector/6.0 (https://github.com/soham-codex-0601/VectorRAG)",
+                "Accept-Language": "en-US,en;q=0.9",
 
             }
 
@@ -1341,54 +1075,25 @@ def fetch_webpage(url):
 
         paragraphs = []
 
-
-        for paragraph in soup.find_all(
-            "p"
-        ):
-
+        for elem in soup.find_all(["h1", "h2", "h3", "p", "li", "td", "th"]):
             text = clean_text(
-
-                paragraph.get_text(
-
-                    " ",
-
-                    strip=True
-
-                )
-
+                elem.get_text(" ", strip=True),
+                preserve_newlines=False,
             )
-
-
-            if text:
-
-                paragraphs.append(
-                    text
-                )
-
-
-        # ----------------------------------------------------
-        # FALLBACK
-        # ----------------------------------------------------
+            if text and len(text.split()) >= 4:
+                paragraphs.append(text)
 
         if not paragraphs:
+            text = soup.get_text("\n", strip=True)
+            result_text = clean_text(text, preserve_newlines=True)
+            if result_text:
+                _cache_set(_PAGE_CACHE, url, result_text)
+            return result_text
 
-            text = soup.get_text(
-
-                " ",
-
-                strip=True
-
-            )
-
-
-            return clean_text(
-                text
-            )
-
-
-        return "\n".join(
-            paragraphs
-        )
+        result_text = "\n".join(paragraphs)
+        if result_text:
+            _cache_set(_PAGE_CACHE, url, result_text)
+        return result_text
 
 
     except Exception as e:
@@ -1571,18 +1276,17 @@ def create_chunks(text):
     # --------------------------------------------------------
 
     final_chunks = [
-
         chunk
-
-        for chunk
-        in chunks
-
-        if len(
-            chunk.split()
-        ) >= MIN_CHUNK_WORDS
-
+        for chunk in chunks
+        if len(chunk.split()) >= MIN_CHUNK_WORDS
     ]
 
+    if not final_chunks and chunks:
+        final_chunks = [
+            chunk
+            for chunk in chunks
+            if len(chunk.split()) >= 10
+        ]
 
     return final_chunks
 
@@ -1831,86 +1535,97 @@ def store_document(
 # ============================================================
 
 def index_sources(sources):
-
-    indexed_chunks = 0
-
+    """
+    Parallel webpage fetching + single batched embedding & Qdrant upsert
+    for all unindexed sources.
+    """
+    pending_sources = []
+    seen_urls = set()
 
     for source in sources:
-
-        normalized_url = normalize_url(
-            source.url
-        )
-
-
-        # ----------------------------------------------------
-        # SKIP ALREADY INDEXED
-        # ----------------------------------------------------
-
-        if url_already_indexed(
-            normalized_url
-        ):
-
-            print(
-
-                "Skipping indexed source:",
-
-                normalized_url
-
-            )
-
+        normalized_url = normalize_url(source.url)
+        if not normalized_url or normalized_url in seen_urls:
             continue
+        seen_urls.add(normalized_url)
 
+        with _CACHE_LOCK:
+            already_cached = normalized_url in _INDEXED_URLS_CACHE
+        if already_cached or url_already_indexed(normalized_url):
+            with _CACHE_LOCK:
+                _INDEXED_URLS_CACHE.add(normalized_url)
+            continue
+        pending_sources.append((source, normalized_url))
 
-        print(
+    if not pending_sources:
+        return 0
 
-            "Fetching source:",
-
-            normalized_url
-
-        )
-
-
-        page_text = fetch_webpage(
-
-            normalized_url
-
-        )
-
-
+    def _fetch_and_chunk(pair):
+        src, norm_url = pair
+        page_text = fetch_webpage(norm_url)
         if not page_text:
+            snippet_text = clean_text(getattr(src, "snippet", ""), preserve_newlines=False)
+            if len(snippet_text.split()) >= 10:
+                page_text = snippet_text
+            else:
+                return None
+        chunks = create_chunks(page_text)
+        if not chunks:
+            return None
+        return (src, norm_url, chunks)
 
-            print(
+    fetched_items = []
+    with ThreadPoolExecutor(max_workers=min(6, len(pending_sources))) as pool:
+        for res in pool.map(_fetch_and_chunk, pending_sources):
+            if res is not None:
+                fetched_items.append(res)
 
-                "Could not extract:",
+    if not fetched_items:
+        return 0
 
-                normalized_url
+    flat_chunks = []
+    meta_records = []
+    for src, norm_url, chunks in fetched_items:
+        trust_level, trust_weight = get_source_trust(norm_url)
+        domain = get_domain(norm_url)
+        now_iso = datetime.utcnow().isoformat()
+        for ch in chunks:
+            flat_chunks.append(ch)
+            meta_records.append((src, norm_url, trust_level, trust_weight, domain, now_iso, ch))
 
+    vectors = embedding_model.encode(
+        flat_chunks,
+        normalize_embeddings=True,
+        show_progress_bar=False,
+    )
+
+    points = []
+    for idx, (src, norm_url, trust_level, trust_weight, domain, now_iso, ch) in enumerate(meta_records):
+        points.append(
+            PointStruct(
+                id=str(uuid.uuid4()),
+                vector=vectors[idx].tolist(),
+                payload={
+                    "text": ch,
+                    "title": src.title,
+                    "url": norm_url,
+                    "source_type": src.source_type,
+                    "domain": domain,
+                    "trust_score": trust_weight,
+                    "trust_weight": trust_weight,
+                    "trust_level": trust_level or "unknown",
+                    "indexed_at": now_iso,
+                },
             )
-
-            continue
-
-
-        count = store_document(
-
-            source,
-
-            page_text
-
         )
 
+    if points:
+        qdrant.upsert(collection_name=QDRANT_COLLECTION_NAME, points=points)
+        with _CACHE_LOCK:
+            for _, norm_url, _ in fetched_items:
+                _INDEXED_URLS_CACHE.add(norm_url)
 
-        indexed_chunks += count
-
-
-        print(
-
-            f"Indexed {count} chunks from: "
-            f"{normalized_url}"
-
-        )
-
-
-    return indexed_chunks
+    print(f"Batch indexed {len(points)} chunks across {len(fetched_items)} sources.")
+    return len(points)
 
 
 # ============================================================
@@ -1919,61 +1634,71 @@ def index_sources(sources):
 
 def retrieve_evidence(
     claim,
-    top_k=TOP_K
+    top_k=TOP_K,
+    allowed_urls: Optional[List[str]] = None,
+    query_vector: Optional[List[float]] = None,
 ):
 
     # --------------------------------------------------------
-    # CREATE CLAIM EMBEDDING
+    # CREATE CLAIM EMBEDDING (unless pre-batched)
     # --------------------------------------------------------
 
-    query_vector = embedding_model.encode(
-
-        claim,
-
-        normalize_embeddings=True
-
-    ).tolist()
+    if query_vector is None:
+        query_vector = embedding_model.encode(
+            claim,
+            normalize_embeddings=True
+        ).tolist()
 
 
     # --------------------------------------------------------
-    # QDRANT SEARCH
+    # QDRANT SEARCH (Scoped to retrieved sources first!)
     # --------------------------------------------------------
 
-    try:
+    results = []
+    normalized_allowed = [
+        normalize_url(u) for u in (allowed_urls or []) if normalize_url(u)
+    ]
 
-        results = (
-
-            qdrant
-            .query_points(
-
-                collection_name=
-                    QDRANT_COLLECTION_NAME,
-
-                query=
-                    query_vector,
-
-                limit=
-                    top_k * 3,
-
-                with_payload=True
-
+    if normalized_allowed:
+        try:
+            results = (
+                qdrant.query_points(
+                    collection_name=QDRANT_COLLECTION_NAME,
+                    query=query_vector,
+                    query_filter=Filter(
+                        must=[
+                            FieldCondition(
+                                key="url",
+                                match=MatchAny(any=normalized_allowed),
+                            )
+                        ]
+                    ),
+                    limit=top_k * 4,
+                    with_payload=True,
+                ).points
             )
+        except Exception as e:
+            print("Scoped Qdrant search warning:", e)
+            results = []
 
-            .points
-
-        )
-
-    except Exception as e:
-
-        print(
-
-            "Qdrant search error:",
-
-            e
-
-        )
-
-        return []
+    if len(results) < 2:
+        try:
+            fallback_results = (
+                qdrant.query_points(
+                    collection_name=QDRANT_COLLECTION_NAME,
+                    query=query_vector,
+                    limit=top_k * 3,
+                    with_payload=True,
+                ).points
+            )
+            seen_ids = {getattr(r, "id", None) for r in results}
+            for r in fallback_results:
+                if getattr(r, "id", None) not in seen_ids:
+                    results.append(r)
+        except Exception as e:
+            print("Qdrant search error:", e)
+            if not results:
+                return []
 
 
     evidence = []
@@ -2037,6 +1762,9 @@ def retrieve_evidence(
 
         evidence.append({
 
+            "cosine_similarity":
+                round(semantic_score, 4),
+
             "semantic_score":
 
                 round(
@@ -2046,6 +1774,9 @@ def retrieve_evidence(
                     4
 
                 ),
+
+            "trust_score":
+                round(trust_weight, 4),
 
             "trust_weight":
 
@@ -2134,43 +1865,35 @@ def retrieve_evidence(
     # --------------------------------------------------------
     # SOURCE DIVERSITY
     #
-    # Only one best chunk per URL.
+    # Up to 2 best chunks per URL so authoritative articles
+    # can supply the exact matching passage.
     # --------------------------------------------------------
 
     selected = []
 
-    urls_seen = set()
-
+    url_counts: Dict[str, int] = {}
 
     for item in evidence:
 
         url = item["url"]
 
-
         if not url:
 
             continue
 
-
-        if url in urls_seen:
+        if url_counts.get(url, 0) >= 2:
 
             continue
-
 
         selected.append(
             item
         )
 
-
-        urls_seen.add(
-            url
-        )
-
+        url_counts[url] = url_counts.get(url, 0) + 1
 
         if len(selected) >= top_k:
 
             break
-
 
     return selected
 
@@ -2392,44 +2115,117 @@ def source_to_dict(source):
 # VERIFY CLAIM
 # ============================================================
 
-def verify_claim(claim):
-    print()
-    print("=" * 70)
-    print("VERIFYING CLAIM:")
-    print(claim)
-    print("=" * 70)
+def _build_contextual_query(
+    claim_text: str,
+    context_keywords: Optional[List[str]] = None,
+) -> str:
+    base_query = sanitize_search_query(claim_text, max_chars=140)
+    if not context_keywords:
+        return base_query
 
-    complexity = determine_complexity(claim)
+    low_words = set(base_query.lower().split())
+    has_pronoun = any(w in low_words for w in ("it", "its", "they", "their", "this", "these", "that", "those", "he", "she"))
+    if has_pronoun or len(low_words) < 7:
+        extras = [
+            kw for kw in context_keywords[:4]
+            if kw.lower() not in base_query.lower()
+        ]
+        if extras:
+            return sanitize_search_query(f"{base_query} {' '.join(extras[:2])}", max_chars=180)
+    return base_query
 
-    sources = retrieve_sources(claim, complexity)
-    print("Trusted sources found:", len(sources))
 
-    newly_indexed_chunks = index_sources(sources)
-    print("Newly indexed chunks:", newly_indexed_chunks)
+def _claim_cache_key(verif_claim: str) -> str:
+    return " ".join(verif_claim.lower().split())
 
-    evidence = retrieve_evidence(claim, TOP_K)
-    print("Qdrant evidence:", len(evidence))
+
+def verify_claim(
+    claim,
+    context_keywords: Optional[List[str]] = None,
+    claim_meta: Optional[Dict[str, Any]] = None,
+    search_cache: Optional[Dict[str, List[Any]]] = None,
+    session_urls: Optional[List[str]] = None,
+    prefetched_sources: Optional[List[Any]] = None,
+    precomputed_vector: Optional[List[float]] = None,
+    skip_index: bool = False,
+):
+    display_claim = claim
+    verif_claim = (
+        claim_meta.get("verification_text")
+        if claim_meta and claim_meta.get("verification_text")
+        else (strip_markdown_formatting(claim) or claim)
+    )
+    claim_keywords = (
+        claim_meta.get("claim_keywords")
+        if claim_meta and claim_meta.get("claim_keywords")
+        else extract_claim_keywords(verif_claim)
+    )
+    needs_context = bool(claim_meta.get("needs_context", False)) if claim_meta else False
+
+    cache_key = _claim_cache_key(verif_claim)
+    cached_result = _cache_get(_CLAIM_CACHE, cache_key)
+    if cached_result is not None:
+        cloned = dict(cached_result)
+        cloned["claim"] = display_claim
+        cloned["chunk_index"] = claim_meta.get("chunk_index", 0) if claim_meta else 0
+        cloned["total_chunks"] = claim_meta.get("total_chunks", 1) if claim_meta else 1
+        cloned["section_title"] = claim_meta.get("section_title", "") if claim_meta else ""
+        cloned["matched_keywords"] = claim_meta.get("matched_keywords", []) if claim_meta else []
+        cloned["prev_sentence"] = claim_meta.get("prev_sentence", "") if claim_meta else ""
+        cloned["next_sentence"] = claim_meta.get("next_sentence", "") if claim_meta else ""
+        cloned["cache_hit"] = True
+        return cloned
+
+    complexity = determine_complexity(verif_claim)
+    search_query = _build_contextual_query(verif_claim, context_keywords=context_keywords)
+
+    if prefetched_sources is not None:
+        sources = prefetched_sources
+    elif search_cache is not None and search_query in search_cache:
+        sources = search_cache[search_query]
+    else:
+        sources = retrieve_sources(search_query or verif_claim, complexity)
+        if search_cache is not None:
+            search_cache[search_query] = sources
+
+    newly_indexed_chunks = 0 if skip_index else index_sources(sources)
+
+    allowed_urls = list(dict.fromkeys(
+        [normalize_url(s.url) for s in sources if getattr(s, "url", None)]
+        + [normalize_url(u) for u in (session_urls or []) if u]
+    ))
+    if session_urls is not None:
+        for s in sources:
+            u = normalize_url(getattr(s, "url", ""))
+            if u and u not in session_urls:
+                session_urls.append(u)
+
+    evidence = retrieve_evidence(
+        verif_claim,
+        TOP_K,
+        allowed_urls=allowed_urls,
+        query_vector=precomputed_vector,
+    )
 
     source_groups = group_evidence_by_source(evidence)
     source_agreement = calculate_source_agreement(source_groups)
 
     best_score = 0.0
     if evidence:
-        best_score = max(item["combined_score"] for item in evidence)
+        best_score = max(item["semantic_score"] for item in evidence)
 
-    nli_result = verify_claim_against_evidence(claim, evidence)
-
-    print()
-    print("NLI RESULT:")
-    print("Entailment:", nli_result["entailment"])
-    print("Contradiction:", nli_result["contradiction"])
-    print("Neutral:", nli_result["neutral"])
-    print("Verdict:", nli_result["verdict"])
+    nli_result = verify_claim_against_evidence(
+        verif_claim,
+        evidence,
+        embed_fn=embed_texts_batch,
+        claim_keywords=claim_keywords,
+        needs_context=needs_context,
+    )
 
     status = nli_result["verdict"]
+    verification_status = nli_result.get("verification_status", "UNVERIFIED")
     indexed_chunks = len(evidence)
 
-    # Calculate confidence based on NLI results
     if status == "SUPPORTED":
         confidence = round(nli_result["entailment"] * 100, 2)
     elif status == "CONTRADICTED":
@@ -2442,7 +2238,9 @@ def verify_claim(claim):
     evidence_for_response = []
     for item in evidence:
         evidence_for_response.append({
+            "cosine_similarity": item.get("cosine_similarity", item["semantic_score"]),
             "semantic_score": item["semantic_score"],
+            "trust_score": item.get("trust_score", item["trust_weight"]),
             "trust_weight": item["trust_weight"],
             "combined_score": item["combined_score"],
             "trust_level": item["trust_level"],
@@ -2453,23 +2251,46 @@ def verify_claim(claim):
         })
 
     nli_evidence = nli_result.get("evidence_details", [])
+    cosine_sim = nli_result.get("cosine_similarity", round(best_score, 4))
 
-    return {
-        "claim": claim,
+    result_obj = {
+        "claim": display_claim,
+        "contextualized_claim": verif_claim,
         "status": status,
-        "confidence": confidence,  # Add confidence
-        "similarity_score": round(best_score, 4),
+        "verification_status": verification_status,
+        "confidence": confidence,
+        "similarity_score": round(cosine_sim, 4),
+        "cosine_similarity": round(cosine_sim, 4),
+        "avg_cosine_similarity": nli_result.get("avg_cosine_similarity", round(cosine_sim, 4)),
+        "keyword_overlap": nli_result.get("keyword_overlap", 0.0),
+        "lexical_overlap": nli_result.get("lexical_overlap", 0.0),
+        "numeric_consistency": nli_result.get("numeric_consistency"),
+        "numeric_conflict": nli_result.get("numeric_conflict", False),
+        "hallucination_score": nli_result.get("hallucination_score", 50.0),
+        "hallucination_level": nli_result.get("hallucination_level", "UNVERIFIED"),
+        "evidence_reason": nli_result.get("evidence_reason", ""),
+        "prev_sentence": claim_meta.get("prev_sentence", "") if claim_meta else "",
+        "next_sentence": claim_meta.get("next_sentence", "") if claim_meta else "",
+        "needs_context": needs_context,
+        "chunk_index": claim_meta.get("chunk_index", 0) if claim_meta else 0,
+        "total_chunks": claim_meta.get("total_chunks", 1) if claim_meta else 1,
+        "section_title": claim_meta.get("section_title", "") if claim_meta else "",
+        "importance_score": claim_meta.get("importance_score", 1.0) if claim_meta else 1.0,
+        "matched_keywords": claim_meta.get("matched_keywords", []) if claim_meta else [],
+        "claim_keywords": claim_keywords,
         "complexity": complexity,
         "indexed_chunks": indexed_chunks,
         "newly_indexed_chunks": newly_indexed_chunks,
         "evidence_count": len(evidence),
         "source_count": len(source_groups),
-        "source_agreement": source_agreement,
+        "source_agreement": nli_result.get("source_agreement", source_agreement),
+        "cache_hit": False,
         "nli": {
             "entailment": nli_result["entailment"],
             "contradiction": nli_result["contradiction"],
             "neutral": nli_result["neutral"],
             "verdict": nli_result["verdict"],
+            "verification_status": verification_status,
             "evidence_used": nli_result.get("evidence_used", 0),
             "evidence_ignored": nli_result.get("evidence_ignored", 0)
         },
@@ -2479,6 +2300,9 @@ def verify_claim(claim):
         "sources": [source_to_dict(source) for source in sources]
     }
 
+    _cache_set(_CLAIM_CACHE, cache_key, result_obj)
+    return result_obj
+
 
 # ============================================================
 # ANALYZE ENDPOINT
@@ -2486,121 +2310,318 @@ def verify_claim(claim):
 
 @app.post("/analyze")
 def analyze_response(request: AnalyzeRequest):
+    started_at = time.time()
     print("\n" + "=" * 70)
     print("ANALYZE REQUEST RECEIVED")
     print("=" * 70)
     print(f"Platform: {request.platform}")
     print(f"Website: {request.website}")
     print(f"Answer length: {len(request.answer)}")
-    print(f"Answer preview: {request.answer[:200]}...")
     print("=" * 70)
-    
-    answer = clean_text(request.answer)
-    
-    # Extract claims
-    claims = extract_claims(answer)
-    
-    print(f"\nProcessing {len(claims)} claims...")
-    
-    results = []
 
-    for claim in claims:
-        print(f"\n--- Processing Claim: {claim[:80]}... ---")
-        try:
-            result = verify_claim(claim)
-            results.append(result)
-            print(f"✅ Claim processed: {result.get('status', 'UNKNOWN')}")
-        except Exception as e:
-            print(f"❌ Claim verification error: {e}")
-            import traceback
-            traceback.print_exc()
-            results.append({
-                "claim": claim,
-                "status": "ERROR",
-                "confidence": 0,
-                "similarity_score": 0.0,
-                "complexity": determine_complexity(claim),
-                "indexed_chunks": 0,
-                "evidence_count": 0,
-                "source_count": 0,
-                "source_agreement": 0.0,
-                "nli": {
-                    "entailment": 0.0,
-                    "contradiction": 0.0,
-                    "neutral": 1.0,
-                    "verdict": "ERROR",
-                    "evidence_used": 0,
-                    "evidence_ignored": 0
-                },
-                "evidence": [],
-                "nli_evidence": [],
-                "source_groups": [],
-                "sources": [],
-                "error": str(e)
-            })
+    # Preserve Unicode, emojis, symbols, and line breaks for whole-content chunking
+    answer = clean_text(request.answer, preserve_newlines=True)
 
-    if not results:
-        print("No results to return")
+    extracted = extract_claims_from_response(
+        answer,
+        max_claims=MAX_CLAIMS_TO_VERIFY,
+        randomize_selection=RANDOM_CLAIM_SAMPLING,
+    )
+    chunks = extracted["chunks"]
+    important_keywords = extracted["important_keywords"]
+    claim_items = extracted["claims"]
+    total_candidates = extracted["total_candidates"]
+
+    print(f"\nWhole-content chunks: {len(chunks)}")
+    print(f"Important keywords captured ({len(important_keywords)}): {important_keywords}")
+    print(f"Selected {len(claim_items)}/{total_candidates} claims across whole content...")
+
+    if not claim_items:
         return {
             "status": "NO_CLAIMS",
+            "completion_status": "COMPLETE",
             "reliability": 0,
+            "factual_accuracy": None,
+            "evidence_confidence": 0.0,
+            "source_reliability": 0.0,
+            "verification_coverage": 0.0,
+            "hallucination_rate": 0.0,
+            "avg_cosine_similarity": 0.0,
+            "total_chunks": len(chunks),
+            "total_candidate_claims": total_candidates,
+            "important_keywords": important_keywords,
             "total_claims": 0,
+            "verified_claims": 0,
+            "incorrect_claims": 0,
+            "partially_correct_claims": 0,
+            "unverified_claims": 0,
+            "context_required_claims": 0,
             "supported_claims": 0,
             "contradicted_claims": 0,
             "partially_supported_claims": 0,
             "insufficient_evidence_claims": 0,
+            "cache_hits": 0,
+            "duration_ms": int((time.time() - started_at) * 1000),
             "claims": [],
             "sources": [],
             "platform": request.platform,
             "timestamp": datetime.utcnow().isoformat()
         }
 
-    # Calculate statistics
-    supported = sum(1 for result in results if result["status"] == "SUPPORTED")
-    contradicted = sum(1 for result in results if result["status"] == "CONTRADICTED")
-    partially_supported = sum(1 for result in results if result["status"] == "PARTIALLY SUPPORTED")
-    insufficient = sum(1 for result in results if result["status"] == "INSUFFICIENT EVIDENCE")
-    total = len(results)
+    # --------------------------------------------------------
+    # STAGE 1: CHECK CLAIM CACHE FIRST (Incremental/Duplicate speed-up)
+    # --------------------------------------------------------
+    results: List[Optional[Dict[str, Any]]] = [None] * len(claim_items)
+    uncached_indices: List[int] = []
+    cache_hits = 0
 
-    reliability = ((supported + partially_supported * 0.5) / total) * 100
+    for idx, item in enumerate(claim_items):
+        verif_claim = item.get("verification_text") or strip_markdown_formatting(item["claim"]) or item["claim"]
+        cached = _cache_get(_CLAIM_CACHE, _claim_cache_key(verif_claim))
+        if cached is not None:
+            cloned = dict(cached)
+            cloned["claim"] = item["claim"]
+            cloned["chunk_index"] = item.get("chunk_index", 0)
+            cloned["total_chunks"] = item.get("total_chunks", 1)
+            cloned["section_title"] = item.get("section_title", "")
+            cloned["matched_keywords"] = item.get("matched_keywords", [])
+            cloned["prev_sentence"] = item.get("prev_sentence", "")
+            cloned["next_sentence"] = item.get("next_sentence", "")
+            cloned["cache_hit"] = True
+            results[idx] = cloned
+            cache_hits += 1
+        else:
+            uncached_indices.append(idx)
 
-    print("\n" + "=" * 70)
-    print("ANALYSIS SUMMARY")
-    print("=" * 70)
-    print(f"Total claims: {total}")
-    print(f"Supported: {supported}")
-    print(f"Partially Supported: {partially_supported}")
-    print(f"Contradicted: {contradicted}")
-    print(f"Insufficient Evidence: {insufficient}")
-    print(f"Reliability: {reliability:.2f}%")
-    print("=" * 70)
+    search_cache: Dict[str, List[Any]] = {}
+    session_urls: List[str] = []
+
+    if uncached_indices:
+        # ----------------------------------------------------
+        # STAGE 2: PARALLEL SEARCH FOR UNIQUE QUERIES + TOPIC
+        # ----------------------------------------------------
+        query_map: Dict[int, str] = {}
+        unique_queries: List[str] = []
+
+        topic_query = ""
+        if important_keywords:
+            topic_query = sanitize_search_query(" ".join(important_keywords[:6]), max_chars=140)
+            if topic_query:
+                unique_queries.append(topic_query)
+
+        for idx in uncached_indices:
+            item = claim_items[idx]
+            verif_claim = item.get("verification_text") or item["claim"]
+            sq = _build_contextual_query(verif_claim, context_keywords=important_keywords) or verif_claim
+            query_map[idx] = sq
+            if sq not in unique_queries:
+                unique_queries.append(sq)
+
+        with ThreadPoolExecutor(max_workers=min(5, max(1, len(unique_queries)))) as pool:
+            future_to_q = {pool.submit(retrieve_sources, q, "complex"): q for q in unique_queries}
+            for fut in as_completed(future_to_q):
+                q = future_to_q[fut]
+                try:
+                    search_cache[q] = fut.result()
+                except Exception as e:
+                    print(f"Parallel search error for '{q[:40]}': {e}")
+                    search_cache[q] = []
+
+        # Collect all unique sources across topic + uncached claims and batch-index once
+        all_batch_sources = []
+        for q in unique_queries:
+            for src in search_cache.get(q, []):
+                u = normalize_url(getattr(src, "url", ""))
+                if u and u not in session_urls:
+                    session_urls.append(u)
+                all_batch_sources.append(src)
+
+        index_sources(all_batch_sources)
+
+        # ----------------------------------------------------
+        # STAGE 3: BATCH-EMBED UNCACHED CLAIMS ONCE
+        # ----------------------------------------------------
+        uncached_texts = [
+            claim_items[idx].get("verification_text") or claim_items[idx]["claim"]
+            for idx in uncached_indices
+        ]
+        batch_vectors = embed_texts_batch(uncached_texts)
+
+        # ----------------------------------------------------
+        # STAGE 4: VERIFY UNCACHED CLAIMS (Bounded Concurrency)
+        # ----------------------------------------------------
+        def _verify_one(pos: int, vec: List[float]):
+            item = claim_items[pos]
+            sq = query_map[pos]
+            return pos, verify_claim(
+                item["claim"],
+                context_keywords=important_keywords,
+                claim_meta=item,
+                search_cache=search_cache,
+                session_urls=list(session_urls),
+                prefetched_sources=search_cache.get(sq, []),
+                precomputed_vector=vec,
+                skip_index=True,
+            )
+
+        with ThreadPoolExecutor(max_workers=min(4, max(1, len(uncached_indices)))) as pool:
+            futures = [
+                pool.submit(_verify_one, idx, vec)
+                for idx, vec in zip(uncached_indices, batch_vectors)
+            ]
+            for fut in as_completed(futures):
+                try:
+                    pos, res = fut.result()
+                    results[pos] = res
+                except Exception as e:
+                    print(f"Parallel verify warning: {e}")
+
+        # Fill any unexpected error slot cleanly
+        for idx in uncached_indices:
+            if results[idx] is None:
+                item = claim_items[idx]
+                results[idx] = {
+                    "claim": item["claim"],
+                    "status": "ERROR",
+                    "verification_status": "UNVERIFIED",
+                    "confidence": 0,
+                    "similarity_score": 0.0,
+                    "cosine_similarity": 0.0,
+                    "avg_cosine_similarity": 0.0,
+                    "keyword_overlap": 0.0,
+                    "lexical_overlap": 0.0,
+                    "numeric_consistency": None,
+                    "numeric_conflict": False,
+                    "hallucination_score": 50.0,
+                    "hallucination_level": "UNVERIFIED",
+                    "evidence_reason": "Verification failed due to an internal error.",
+                    "chunk_index": item.get("chunk_index", 0),
+                    "total_chunks": item.get("total_chunks", 1),
+                    "section_title": item.get("section_title", ""),
+                    "matched_keywords": item.get("matched_keywords", []),
+                    "claim_keywords": item.get("claim_keywords", []),
+                    "complexity": determine_complexity(item["claim"]),
+                    "indexed_chunks": 0,
+                    "evidence_count": 0,
+                    "source_count": 0,
+                    "source_agreement": 0.0,
+                    "cache_hit": False,
+                    "nli": {
+                        "entailment": 0.0,
+                        "contradiction": 0.0,
+                        "neutral": 1.0,
+                        "verdict": "ERROR",
+                        "verification_status": "UNVERIFIED",
+                        "evidence_used": 0,
+                        "evidence_ignored": 0
+                    },
+                    "evidence": [],
+                    "nli_evidence": [],
+                    "source_groups": [],
+                    "sources": [],
+                }
+
+    final_results: List[Dict[str, Any]] = [r for r in results if r is not None]
+
+    # --------------------------------------------------------
+    # TRANSPARENT 4-DIMENSION SCORING BREAKDOWN
+    # --------------------------------------------------------
+    supported = sum(1 for r in final_results if r["status"] == "SUPPORTED")
+    contradicted = sum(1 for r in final_results if r["status"] == "CONTRADICTED")
+    partially_supported = sum(1 for r in final_results if r["status"] == "PARTIALLY SUPPORTED")
+    insufficient = sum(1 for r in final_results if r["status"] == "INSUFFICIENT EVIDENCE")
+    context_required = sum(1 for r in final_results if r.get("verification_status") == "CONTEXT REQUIRED")
+    unverified_only = max(0, insufficient - context_required)
+    total = len(final_results)
+
+    verifiable_results = [
+        r for r in final_results
+        if r.get("status") in ("SUPPORTED", "PARTIALLY SUPPORTED", "CONTRADICTED")
+    ]
+    verification_coverage = round((len(verifiable_results) / total) * 100, 2) if total > 0 else 0.0
+
+    # Factual accuracy uses ONLY verifiable claims weighted by importance (never treats unverified as wrong)
+    if verifiable_results:
+        weighted_sum = 0.0
+        total_imp = 0.0
+        for r in verifiable_results:
+            imp = max(1.0, float(r.get("importance_score", 1.0)))
+            total_imp += imp
+            if r["status"] == "SUPPORTED":
+                weighted_sum += imp * 1.0
+            elif r["status"] == "PARTIALLY SUPPORTED":
+                weighted_sum += imp * 0.5
+        factual_accuracy = round((weighted_sum / total_imp) * 100, 2) if total_imp > 0 else 0.0
+        reliability = factual_accuracy
+        evidence_confidence = round(
+            sum(float(r.get("confidence", 0.0)) for r in verifiable_results) / len(verifiable_results),
+            2,
+        )
+        avg_hallucination = sum(float(r.get("hallucination_score", 0.0)) for r in verifiable_results) / len(verifiable_results)
+    else:
+        factual_accuracy = None
+        reliability = 0.0
+        evidence_confidence = 0.0
+        avg_hallucination = 0.0
+
+    avg_cosine = sum(float(r.get("cosine_similarity", 0.0)) for r in final_results) / total if total > 0 else 0.0
 
     source_map = {}
-    for result in results:
+    trust_scores = []
+    for result in final_results:
         for source in result.get("sources", []):
             url = source.get("url", "")
             if not url:
                 continue
             if url not in source_map:
                 source_map[url] = source
+                if source.get("trust_weight") is not None:
+                    trust_scores.append(float(source["trust_weight"]) * 100.0)
 
     all_sources = list(source_map.values())
+    source_reliability = round(sum(trust_scores) / len(trust_scores), 2) if trust_scores else 0.0
+    duration_ms = int((time.time() - started_at) * 1000)
+
+    print("\n" + "=" * 70)
+    print("ANALYSIS SUMMARY")
+    print("=" * 70)
+    print(f"Duration: {duration_ms} ms | Cache hits: {cache_hits}/{total}")
+    print(f"Verified: {supported} | Partial: {partially_supported} | Incorrect: {contradicted} | Unverified: {unverified_only} | Context Required: {context_required}")
+    print(f"Factual Accuracy: {factual_accuracy}% | Coverage: {verification_coverage}% | Source Reliability: {source_reliability}%")
+    print("=" * 70)
 
     return {
         "status": "ANALYZED",
+        "completion_status": "COMPLETE",
         "platform": request.platform,
         "website": request.website,
         "url": request.url,
         "timestamp": datetime.utcnow().isoformat(),
+        "duration_ms": duration_ms,
+        "cache_hits": cache_hits,
         "reliability": round(reliability, 2),
+        "factual_accuracy": factual_accuracy,
+        "evidence_confidence": evidence_confidence,
+        "source_reliability": source_reliability,
+        "verification_coverage": verification_coverage,
+        "hallucination_rate": round(avg_hallucination, 2),
+        "avg_cosine_similarity": round(avg_cosine, 4),
+        "total_chunks": len(chunks),
+        "total_candidate_claims": total_candidates,
+        "important_keywords": important_keywords,
         "total_claims": total,
+        "verified_claims": supported,
+        "incorrect_claims": contradicted,
+        "partially_correct_claims": partially_supported,
+        "unverified_claims": unverified_only,
+        "context_required_claims": context_required,
         "supported_claims": supported,
         "contradicted_claims": contradicted,
         "partially_supported_claims": partially_supported,
         "insufficient_evidence_claims": insufficient,
         "sources_found": len(all_sources),
-        "claims": results,
-        "sources": all_sources[:15]
+        "claims": final_results,
+        "sources": all_sources[:20]
     }
 
 # ============================================================
@@ -2787,6 +2808,11 @@ def reset_qdrant():
 
         )
 
+        with _CACHE_LOCK:
+            _INDEXED_URLS_CACHE.clear()
+            _CLAIM_CACHE.clear()
+            _SEARCH_CACHE.clear()
+            _PAGE_CACHE.clear()
 
         initialize_qdrant()
 

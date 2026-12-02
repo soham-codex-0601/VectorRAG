@@ -96,16 +96,22 @@ def run_test(
     )
 
 
-    print()
     print(
-
-        "Evidence used:",
-
-        result[
-            "evidence_used"
-        ]
-
+        "Cosine similarity:",
+        result.get("cosine_similarity", 0.0)
     )
+    print(
+        "Keyword overlap:",
+        result.get("keyword_overlap", 0.0)
+    )
+    print(
+        "Hallucination score:",
+        result.get("hallucination_score", 0.0),
+        f"({result.get('hallucination_level', 'UNKNOWN')})"
+    )
+
+    print()
+    print("Evidence used:", result["evidence_used"])
 
 
     print(

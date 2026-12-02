@@ -9,14 +9,24 @@ from urllib.parse import (
     quote
 )
 
-from .config import MAX_WEB_RESULTS
-
-from .trusted_sources import (
-    is_trusted,
-    get_trust_score,
-    get_source_type,
-    get_domain
-)
+try:
+    from .config import MAX_WEB_RESULTS, MIN_TRUST_SCORE
+    from .text_processor import sanitize_search_query
+    from .trusted_sources import (
+        is_trusted,
+        get_trust_score,
+        get_source_type,
+        get_domain
+    )
+except ImportError:
+    from config import MAX_WEB_RESULTS, MIN_TRUST_SCORE
+    from text_processor import sanitize_search_query
+    from trusted_sources import (
+        is_trusted,
+        get_trust_score,
+        get_source_type,
+        get_domain
+    )
 
 
 # =========================================================
@@ -42,8 +52,11 @@ def clean_url(url):
         return ""
 
     try:
+        raw = str(url).strip()
+        if raw.startswith("//"):
+            raw = "https:" + raw
 
-        parsed = urlparse(url)
+        parsed = urlparse(raw)
 
         query = parse_qs(
             parsed.query
@@ -56,7 +69,7 @@ def clean_url(url):
                 query["uddg"][0]
             )
 
-        return url
+        return raw
 
     except Exception:
 
@@ -576,6 +589,10 @@ def search_web(
     - Wikipedia fallback
     """
 
+    clean_query = sanitize_search_query(query)
+    if not clean_query:
+        return []
+
     print()
     print("=" * 60)
     print("WEB SEARCH")
@@ -583,7 +600,7 @@ def search_web(
 
     print(
         "Query:",
-        query
+        clean_query
     )
 
     results = []
@@ -594,7 +611,7 @@ def search_web(
 
     ddg_results = (
         search_duckduckgo(
-            query
+            clean_query
         )
     )
 
@@ -603,26 +620,18 @@ def search_web(
     )
 
     # -----------------------------------------------------
-    # STEP 2 - WIKIPEDIA FALLBACK
-    #
-    # If DuckDuckGo is blocked or returns no usable
-    # trusted results, Wikipedia provides a trusted
-    # reference source.
+    # STEP 2 - WIKIPEDIA ENRICHMENT / FALLBACK
     # -----------------------------------------------------
 
-    if not results:
+    if len(results) < 3:
 
         print(
-            "DuckDuckGo returned no usable results."
-        )
-
-        print(
-            "Using Wikipedia fallback..."
+            "Adding Wikipedia results for multi-source coverage..."
         )
 
         results.extend(
             search_wikipedia(
-                query
+                clean_query
             )
         )
 
@@ -659,7 +668,7 @@ def search_web(
                     "trust_score",
                     0.0
                 )
-            ) >= 0.70
+            ) >= MIN_TRUST_SCORE
         )
 
     ]

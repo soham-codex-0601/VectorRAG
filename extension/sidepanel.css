@@ -244,6 +244,10 @@ section {
 
     color: #bcb7c0;
 
+    white-space: pre-wrap;
+
+    word-break: break-word;
+
     background:
         rgba(
             255,
@@ -562,6 +566,152 @@ section {
 
     color: #ec7077;
 
+}
+
+.metrics-summary {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.metrics-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.metric-chip {
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    font-size: 8px;
+    color: #b7b1be;
+}
+
+.keyword-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.keyword-chip {
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: rgba(141, 91, 196, 0.14);
+    color: #cdb3ec;
+    font-size: 7.5px;
+}
+
+.claim-params {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 7px;
+}
+
+.param-pill {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    color: #9e98a6;
+    font-size: 7.5px;
+}
+
+.param-pill.good {
+    color: #68d99a;
+    border-color: rgba(104, 217, 154, 0.25);
+}
+
+.param-pill.warn {
+    color: #e1ba66;
+    border-color: rgba(225, 186, 102, 0.25);
+}
+
+.param-pill.bad {
+    color: #ec7077;
+    border-color: rgba(236, 112, 119, 0.25);
+}
+
+.claim-reason {
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    color: #827c8a;
+    font-size: 8px;
+    line-height: 1.4;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+}
+
+.stat-box {
+    padding: 5px 4px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+    text-align: center;
+}
+
+.stat-box span {
+    display: block;
+    font-size: 7px;
+    color: #827c8a;
+}
+
+.stat-box b {
+    display: block;
+    margin-top: 2px;
+    font-size: 11px;
+    color: #e4dff0;
+}
+
+.stat-box.good b { color: #68d99a; }
+.stat-box.bad b { color: #ec7077; }
+.stat-box.warn b { color: #e1ba66; }
+.stat-box.muted b { color: #9e98a6; }
+
+.claim-details {
+    margin-top: 6px;
+}
+
+.claim-details summary {
+    cursor: pointer;
+    font-size: 8px;
+    color: #b88be3;
+    user-select: none;
+}
+
+.claim-evidence-box {
+    margin-top: 5px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.claim-ev-item {
+    font-size: 8px;
+    line-height: 1.4;
+    color: #aaa6ae;
+}
+
+.claim-source-link {
+    color: #cdb3ec;
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.claim-source-link:hover {
+    text-decoration: underline;
 }
 
 

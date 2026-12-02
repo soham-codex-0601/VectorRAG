@@ -1,8 +1,10 @@
 import os
-from dotenv import load_dotenv
 
-# Load environment variables from the backend .env file.
-load_dotenv()
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 
 def get_env_str(name: str, default: str) -> str:
@@ -15,6 +17,13 @@ def get_env_int(name: str, default: int) -> int:
 
 def get_env_float(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
+
+
+def get_env_bool(name: str, default: bool) -> bool:
+    val = os.getenv(name)
+    if val is None:
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "on")
 
 
 # ============================================================
@@ -54,7 +63,7 @@ NLI_MODEL = get_env_str(
 # ============================================================
 MAX_WEB_RESULTS = get_env_int(
     "MAX_WEB_RESULTS",
-    8,
+    10,
 )
 
 
@@ -63,7 +72,7 @@ MAX_WEB_RESULTS = get_env_int(
 # ============================================================
 TOP_K_QDRANT = get_env_int(
     "TOP_K_QDRANT",
-    8,
+    15,
 )
 
 MIN_RETRIEVAL_SIMILARITY = get_env_float(
@@ -73,7 +82,7 @@ MIN_RETRIEVAL_SIMILARITY = get_env_float(
 
 MAX_FINAL_EVIDENCE = get_env_int(
     "MAX_FINAL_EVIDENCE",
-    3,
+    5,
 )
 
 
@@ -96,7 +105,21 @@ NLI_MIN_SEMANTIC_SCORE = get_env_float(
 
 NLI_MAX_EVIDENCE = get_env_int(
     "NLI_MAX_EVIDENCE",
-    3,
+    5,
+)
+
+
+# ============================================================
+# WHOLE-CONTENT CLAIM COVERAGE
+# ============================================================
+MAX_CLAIMS_TO_VERIFY = get_env_int(
+    "MAX_CLAIMS_TO_VERIFY",
+    25,
+)
+
+RANDOM_CLAIM_SAMPLING = get_env_bool(
+    "RANDOM_CLAIM_SAMPLING",
+    True,
 )
 
 

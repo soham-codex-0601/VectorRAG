@@ -3,47 +3,67 @@ import requests
 
 from bs4 import BeautifulSoup
 
-from .config import (
-    CHUNK_SIZE,
-    CHUNK_OVERLAP
-)
+try:
+    from .config import CHUNK_SIZE, CHUNK_OVERLAP
+    from .text_processor import normalize_unicode_text, _split_unicode_sentences
+except ImportError:
+    from config import CHUNK_SIZE, CHUNK_OVERLAP
+    from text_processor import normalize_unicode_text, _split_unicode_sentences
+
+
+def clean_text(text, preserve_newlines: bool = False):
+    """Normalize Unicode safely while preserving emojis, symbols, and all scripts."""
+    return normalize_unicode_text(text, preserve_newlines=preserve_newlines)
 
 
 USER_AGENT = (
-    "Mozilla/5.0 "
-    "(Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 "
-    "(KHTML, like Gecko) "
-    "Chrome/151.0 Safari/537.36"
+    "AdaptiveRAG-HallucinationDetector/6.0 "
+    "(https://github.com/soham-codex-0601/VectorRAG)"
 )
 
 
-def clean_text(text):
-
-    if not text:
-        return ""
-
-    # REMOVE ALL EMOJIS AND NON-ASCII CHARACTERS
-    # This is the core fix to stop the "Hallucination" errors on bulleted lists
-    text = re.sub(r'[^\x00-\x7F]+', ' ', text) 
-
-    text = re.sub(
-        r"\s+",
-        " ",
-        text
-    )
-
-    return text.strip()
+def _fetch_wikipedia_extract(url: str) -> str:
+    try:
+        from urllib.parse import unquote, urlparse
+        parsed = urlparse(url)
+        if "wikipedia.org" not in (parsed.netloc or "").lower() or "/wiki/" not in parsed.path:
+            return ""
+        title = unquote(parsed.path.split("/wiki/", 1)[1]).replace("_", " ").strip()
+        if not title:
+            return ""
+        resp = requests.get(
+            f"https://{parsed.netloc}/w/api.php",
+            params={
+                "action": "query",
+                "prop": "extracts",
+                "explaintext": 1,
+                "redirects": 1,
+                "titles": title,
+                "format": "json",
+            },
+            headers={"User-Agent": USER_AGENT},
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return ""
+        pages = resp.json().get("query", {}).get("pages", {})
+        for page in pages.values():
+            extract = page.get("extract", "")
+            if extract and len(extract.split()) >= 20:
+                return clean_text(extract, preserve_newlines=True)
+    except Exception:
+        pass
+    return ""
 
 
 def fetch_webpage(url):
 
     try:
-
         response = requests.get(
             url,
             headers={
-                "User-Agent": USER_AGENT
+                "User-Agent": USER_AGENT,
+                "Accept-Language": "en-US,en;q=0.9",
             },
             timeout=15
         )
@@ -61,6 +81,33 @@ def fetch_webpage(url):
         )
 
         return ""
+
+
+def process_url(url):
+
+    wiki_text = _fetch_wikipedia_extract(url)
+    if wiki_text:
+        return chunk_text(wiki_text)
+
+    html = fetch_webpage(
+        url
+    )
+
+    if not html:
+
+        return []
+
+    text = extract_main_text(
+        html
+    )
+
+    if not text:
+
+        return []
+
+    return chunk_text(
+        text
+    )
 
 
 def extract_main_text(html):
@@ -98,12 +145,21 @@ def extract_main_text(html):
     if not main:
         return ""
 
+    paragraphs = []
+    for elem in main.find_all(["h1", "h2", "h3", "p", "li", "td", "th"]):
+        txt = clean_text(elem.get_text(" ", strip=True), preserve_newlines=False)
+        if txt:
+            paragraphs.append(txt)
+
+    if paragraphs:
+        return "\n".join(paragraphs)
+
     text = main.get_text(
-        " ",
+        "\n",
         strip=True
     )
 
-    return clean_text(text)
+    return clean_text(text, preserve_newlines=True)
 
 
 def chunk_text(
@@ -112,7 +168,7 @@ def chunk_text(
     overlap=CHUNK_OVERLAP
 ):
 
-    text = clean_text(text)
+    text = clean_text(text, preserve_newlines=True)
 
     if not text:
         return []
@@ -184,26 +240,3 @@ def chunk_text(
             final_chunks.append(chunk)
 
     return final_chunks
-
-
-def process_url(url):
-
-    html = fetch_webpage(
-        url
-    )
-
-    if not html:
-
-        return []
-
-    text = extract_main_text(
-        html
-    )
-
-    if not text:
-
-        return []
-
-    return chunk_text(
-        text
-    )
