@@ -116,7 +116,12 @@ class TestTrustedSources(unittest.TestCase):
         self.assertEqual(get_trust_score("https://science.nasa.gov/earth/"), 1.0)
         self.assertGreaterEqual(get_trust_score("https://en.wikipedia.org/wiki/Earth"), 0.75)
         self.assertTrue(is_trusted("https://docs.python.org/3/library/"))
-        self.assertTrue(is_trusted("https://example.com/article"))
+        self.assertTrue(is_trusted("https://www.britannica.com/science/Earth"))
+        self.assertTrue(is_trusted("https://www.reuters.com/world/"))
+        self.assertTrue(is_trusted("https://www.mayoclinic.org/diseases-conditions"))
+        self.assertTrue(is_trusted("https://developer.mozilla.org/en-US/docs/Web"))
+        self.assertTrue(is_trusted("https://arxiv.org/abs/2301.00001"))
+        self.assertFalse(is_trusted("https://example.com/article"))
         self.assertFalse(is_trusted("https://www.reddit.com/r/science/"))
 
 
@@ -345,6 +350,20 @@ class TestVerifierWithMockModel(unittest.TestCase):
         )
         self.assertTrue(res_outdated["numeric_conflict"])
         self.assertEqual(res_outdated["verification_status"], "INCORRECT")
+
+        # Multi-year timeline evidence should not falsely trigger numeric_conflict
+        res_timeline = self.verifier.verify_claim_against_evidence(
+            "Python 3 supports asynchronous programming with asyncio.",
+            [{
+                "text": "Python 3 evolved rapidly across 2020 and 2023 releases with improved asyncio support.",
+                "semantic_score": 0.78,
+                "trust_score": 0.90,
+                "title": "Python Docs",
+                "url": "https://docs.python.org/3/",
+            }],
+        )
+        self.assertFalse(res_timeline["numeric_conflict"])
+        self.assertEqual(res_timeline["verdict"], "SUPPORTED")
 
 
 if __name__ == "__main__":

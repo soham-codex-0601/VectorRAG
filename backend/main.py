@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from typing import List, Optional, Dict, Any
 
+import base64
 import re
 import time
 import threading
@@ -610,7 +611,7 @@ def determine_complexity(claim):
 # WEB SEARCH
 # ============================================================
 
-def _unwrap_ddg_url(href: str) -> str:
+def _unwrap_search_url(href: str) -> str:
     if not href:
         return ""
     raw = str(href).strip()
@@ -621,73 +622,125 @@ def _unwrap_ddg_url(href: str) -> str:
         qs = parse_qs(parsed.query)
         if "uddg" in qs and qs["uddg"]:
             return unquote(qs["uddg"][0])
+        if "bing.com" in (parsed.netloc or "").lower() and parsed.path.startswith("/ck/a") and "u" in qs and qs["u"]:
+            u_val = qs["u"][0]
+            if u_val.startswith("a1"):
+                b64 = u_val[2:]
+                b64 += "=" * (-len(b64) % 4)
+                decoded = base64.urlsafe_b64decode(b64).decode("utf-8", errors="ignore")
+                if decoded.startswith("http"):
+                    return decoded
     except Exception:
         pass
     return raw
 
 
-def search_web(query):
+_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/134.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
-    sources = []
+
+def _search_ddg_html_or_lite(query: str) -> List[Source]:
+    found: List[Source] = []
+    endpoints = [
+        ("https://html.duckduckgo.com/html/", "GET", ".result", ".result__a", ".result__snippet"),
+        ("https://lite.duckduckgo.com/lite/", "POST", "a.result-link", None, None),
+    ]
+    for url, method, block_sel, link_sel, snip_sel in endpoints:
+        try:
+            headers = {**_BROWSER_HEADERS, "Referer": "https://duckduckgo.com/"}
+            resp = (
+                requests.get(url, params={"q": query}, headers=headers, timeout=(4, 6))
+                if method == "GET"
+                else requests.post(url, data={"q": query}, headers=headers, timeout=(4, 6))
+            )
+            if resp.status_code != 200:
+                continue
+            soup = BeautifulSoup(resp.text, "html.parser")
+            if link_sel:
+                for res in soup.select(block_sel)[: WEB_RESULTS * 2]:
+                    link = res.select_one(link_sel)
+                    if not link:
+                        continue
+                    href = _unwrap_search_url(link.get("href", ""))
+                    if href.startswith("http"):
+                        snip_el = res.select_one(snip_sel)
+                        found.append(Source(
+                            title=link.get_text(" ", strip=True),
+                            url=normalize_url(href),
+                            snippet=snip_el.get_text(" ", strip=True) if snip_el else "",
+                            source_type="web_search",
+                        ))
+            else:
+                snippets = [s.get_text(" ", strip=True) for s in soup.select(".result-snippet")]
+                for idx, link in enumerate(soup.select(block_sel)[: WEB_RESULTS * 2]):
+                    href = _unwrap_search_url(link.get("href", ""))
+                    if href.startswith("http"):
+                        found.append(Source(
+                            title=link.get_text(" ", strip=True),
+                            url=normalize_url(href),
+                            snippet=snippets[idx] if idx < len(snippets) else "",
+                            source_type="web_search",
+                        ))
+            if found:
+                return found
+        except Exception as e:
+            print("DuckDuckGo search error:", e)
+    return found
+
+
+def _search_bing(query: str) -> List[Source]:
+    found: List[Source] = []
+    try:
+        headers = {**_BROWSER_HEADERS, "Referer": "https://www.bing.com/"}
+        resp = requests.get(
+            "https://www.bing.com/search",
+            params={"q": query, "setlang": "en"},
+            headers=headers,
+            timeout=(4, 6),
+        )
+        if resp.status_code != 200:
+            return found
+        soup = BeautifulSoup(resp.text, "html.parser")
+        for res in soup.select("li.b_algo")[: WEB_RESULTS * 2]:
+            link = res.select_one("h2 a")
+            if not link:
+                continue
+            href = _unwrap_search_url(link.get("href", ""))
+            if href.startswith("http"):
+                snip_el = res.select_one(".b_caption p") or res.select_one("p")
+                found.append(Source(
+                    title=link.get_text(" ", strip=True),
+                    url=normalize_url(href),
+                    snippet=snip_el.get_text(" ", strip=True) if snip_el else "",
+                    source_type="web_search",
+                ))
+    except Exception as e:
+        print("Bing search error:", e)
+    return found
+
+
+def search_web(query):
     clean_query = sanitize_search_query(query)
     if not clean_query:
-        return sources
+        return []
 
-    search_url = "https://html.duckduckgo.com/html/"
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/131.0.0.0 Safari/537.36"
-        ),
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Referer": "https://duckduckgo.com/",
-    }
+    sources = _search_ddg_html_or_lite(clean_query)
+    if not sources:
+        sources = _search_bing(clean_query)
 
-    for method in ("GET", "POST"):
-        try:
-            if method == "GET":
-                response = http_session.get(
-                    search_url,
-                    params={"q": clean_query},
-                    headers=headers,
-                    timeout=10,
-                )
-            else:
-                response = http_session.post(
-                    search_url,
-                    data={"q": clean_query},
-                    headers=headers,
-                    timeout=10,
-                )
-
-            soup = BeautifulSoup(response.text, "html.parser")
-            results = soup.select(".result")
-
-            for result in results[:WEB_RESULTS]:
-                link = result.select_one(".result__a")
-                if not link:
-                    continue
-
-                title = link.get_text(" ", strip=True)
-                href = _unwrap_ddg_url(link.get("href", ""))
-                snippet_element = result.select_one(".result__snippet")
-                snippet = snippet_element.get_text(" ", strip=True) if snippet_element else ""
-
-                if href and href.startswith("http"):
-                    sources.append(
-                        Source(
-                            title=title,
-                            url=normalize_url(href),
-                            snippet=snippet,
-                            source_type="web_search",
-                        )
-                    )
-            if sources:
-                break
-        except Exception as e:
-            print("Web search error:", e)
+    # If general search returns too few trusted domains, add one clean Britannica query without breaking OR syntax
+    trusted_hits = [s for s in sources if is_trusted_domain(s.url)]
+    if len(trusted_hits) < 2:
+        short_q = " ".join(clean_query.split()[:8])
+        extra = _search_ddg_html_or_lite(f"{short_q} site:britannica.com") or _search_bing(f"{short_q} site:britannica.com")
+        sources.extend(extra)
 
     return sources
 
@@ -946,13 +999,27 @@ def retrieve_sources(
         web_sources = fut_web.result()
         wikipedia_sources = fut_wiki.result()
 
-    trusted_web_sources = [
+    trusted_web_sources = deduplicate_sources([
         source
         for source in web_sources
         if is_trusted_domain(source.url)
-    ]
+        and not re.search(r"/(?:ja-jp|de-de|pt-br|it-it|nl-nl|fr-fr|es-es|ko-kr|zh-cn)/", source.url.lower())
+    ])
 
-    all_sources = trusted_web_sources + wikipedia_sources
+    # Cap per-domain duplicates (e.g. multiple support/dictionary pages) and balance with Wikipedia
+    non_wiki = []
+    domain_counts: Dict[str, int] = {}
+    for s in rank_sources(trusted_web_sources):
+        d = get_domain(s.url)
+        if "wikipedia.org" in d:
+            continue
+        if domain_counts.get(d, 0) >= 2:
+            continue
+        domain_counts[d] = domain_counts.get(d, 0) + 1
+        non_wiki.append(s)
+
+    wiki_limit = 3 if non_wiki else 5
+    all_sources = non_wiki[:7] + rank_sources(wikipedia_sources)[:wiki_limit]
     all_sources = deduplicate_sources(all_sources)
     ranked_sources = rank_sources(all_sources)[:10]
     _cache_set(_SEARCH_CACHE, cache_key, ranked_sources)
@@ -998,10 +1065,17 @@ def _fetch_wikipedia_extract(url: str) -> str:
     return ""
 
 
+_SKIP_EXTS = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".png", ".jpg", ".jpeg", ".gif", ".mp3", ".mp4")
+_INFERENCE_LOCK = threading.Lock()
+
+
 def fetch_webpage(url):
     cached = _cache_get(_PAGE_CACHE, url)
     if cached is not None:
         return cached
+
+    if urlparse(url).path.lower().endswith(_SKIP_EXTS):
+        return ""
 
     try:
         wiki_text = _fetch_wikipedia_extract(url)
@@ -1009,88 +1083,53 @@ def fetch_webpage(url):
             _cache_set(_PAGE_CACHE, url, wiki_text)
             return wiki_text
 
-        response = http_session.get(
-
+        with requests.get(
             url,
+            timeout=(4, 6),
+            headers=_BROWSER_HEADERS,
+            stream=True,
+        ) as response:
+            if response.status_code != 200:
+                return ""
+            ctype = (response.headers.get("Content-Type") or "").lower()
+            if ctype and not any(t in ctype for t in ("text/html", "application/xhtml", "text/plain")):
+                return ""
+            raw_chunks = []
+            total_bytes = 0
+            for chunk in response.iter_content(chunk_size=16384):
+                if chunk:
+                    raw_chunks.append(chunk)
+                    total_bytes += len(chunk)
+                    if total_bytes >= 512000:
+                        break
+            encoding = response.encoding or "utf-8"
+            html_text = b"".join(raw_chunks).decode(encoding, errors="ignore")
 
-            timeout=10,
-
-            headers={
-
-                "User-Agent":
-                    "AdaptiveRAG-HallucinationDetector/6.0 (https://github.com/soham-codex-0601/VectorRAG)",
-                "Accept-Language": "en-US,en;q=0.9",
-
-            }
-
-        )
-
-
-        if response.status_code != 200:
-
-            return ""
-
-
-        soup = BeautifulSoup(
-
-            response.text,
-
-            "html.parser"
-
-        )
-
-
-        # ----------------------------------------------------
-        # REMOVE UNNECESSARY HTML
-        # ----------------------------------------------------
+        soup = BeautifulSoup(html_text, "html.parser")
 
         for tag in soup([
-
-            "script",
-
-            "style",
-
-            "nav",
-
-            "footer",
-
-            "header",
-
-            "aside",
-
-            "form",
-
-            "noscript",
-
-            "svg"
-
+            "script", "style", "nav", "footer", "header", "aside", "form", "noscript", "svg"
         ]):
-
             tag.decompose()
 
-
-        # ----------------------------------------------------
-        # EXTRACT PARAGRAPHS
-        # ----------------------------------------------------
-
+        content_root = soup.find("article") or soup.find("main") or soup.body or soup
         paragraphs = []
-
-        for elem in soup.find_all(["h1", "h2", "h3", "p", "li", "td", "th"]):
-            text = clean_text(
-                elem.get_text(" ", strip=True),
-                preserve_newlines=False,
-            )
+        for elem in content_root.find_all(["h1", "h2", "h3", "p", "li", "td", "th"]):
+            text = clean_text(elem.get_text(" ", strip=True), preserve_newlines=False)
             if text and len(text.split()) >= 4:
                 paragraphs.append(text)
 
         if not paragraphs:
-            text = soup.get_text("\n", strip=True)
+            text = content_root.get_text("\n", strip=True)
             result_text = clean_text(text, preserve_newlines=True)
-            if result_text:
-                _cache_set(_PAGE_CACHE, url, result_text)
-            return result_text
+        else:
+            result_text = "\n".join(paragraphs)
 
-        result_text = "\n".join(paragraphs)
+        if len(result_text.split()) < 15:
+            meta = soup.find("meta", attrs={"name": "description"}) or soup.find("meta", attrs={"property": "og:description"})
+            if meta and meta.get("content"):
+                result_text = (result_text + "\n" + clean_text(meta["content"], preserve_newlines=False)).strip()
+
         if result_text:
             _cache_set(_PAGE_CACHE, url, result_text)
         return result_text
@@ -1559,6 +1598,9 @@ def index_sources(sources):
     if not pending_sources:
         return 0
 
+    # Cap per-request scraping so multi-claim answers never stall on dozens of slow URLs
+    pending_sources = pending_sources[:15]
+
     def _fetch_and_chunk(pair):
         src, norm_url = pair
         page_text = fetch_webpage(norm_url)
@@ -1574,10 +1616,20 @@ def index_sources(sources):
         return (src, norm_url, chunks)
 
     fetched_items = []
-    with ThreadPoolExecutor(max_workers=min(6, len(pending_sources))) as pool:
-        for res in pool.map(_fetch_and_chunk, pending_sources):
-            if res is not None:
-                fetched_items.append(res)
+    pool = ThreadPoolExecutor(max_workers=min(8, len(pending_sources)))
+    try:
+        futures = [pool.submit(_fetch_and_chunk, pair) for pair in pending_sources]
+        for fut in as_completed(futures, timeout=20):
+            try:
+                res = fut.result()
+                if res is not None:
+                    fetched_items.append(res)
+            except Exception:
+                pass
+    except Exception as e:
+        print("Batch page fetch timeout/warning:", e)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     if not fetched_items:
         return 0
@@ -1719,11 +1771,9 @@ def retrieve_evidence(
         )
 
 
-        semantic_score = float(
-
-            result.score
-
-        )
+        semantic_score = float(result.score)
+        if semantic_score < 0.25:
+            continue
 
 
         trust_weight = float(
@@ -2119,13 +2169,16 @@ def _build_contextual_query(
     claim_text: str,
     context_keywords: Optional[List[str]] = None,
 ) -> str:
-    base_query = sanitize_search_query(claim_text, max_chars=140)
+    stripped = re.sub(r"^\s*(?:no|yes)[,!\s]+", "", claim_text, flags=re.IGNORECASE)
+    stripped = re.sub(r"\b(?:is|are|was|were)\s+not\b", "", stripped, flags=re.IGNORECASE)
+    base_query = sanitize_search_query(stripped or claim_text, max_chars=140)
     if not context_keywords:
         return base_query
 
     low_words = set(base_query.lower().split())
     has_pronoun = any(w in low_words for w in ("it", "its", "they", "their", "this", "these", "that", "those", "he", "she"))
-    if has_pronoun or len(low_words) < 7:
+    has_top_topic = any(kw.lower() in base_query.lower() for kw in context_keywords[:2])
+    if has_pronoun or len(low_words) < 7 or not has_top_topic:
         extras = [
             kw for kw in context_keywords[:4]
             if kw.lower() not in base_query.lower()
@@ -2214,13 +2267,14 @@ def verify_claim(
     if evidence:
         best_score = max(item["semantic_score"] for item in evidence)
 
-    nli_result = verify_claim_against_evidence(
-        verif_claim,
-        evidence,
-        embed_fn=embed_texts_batch,
-        claim_keywords=claim_keywords,
-        needs_context=needs_context,
-    )
+    with _INFERENCE_LOCK:
+        nli_result = verify_claim_against_evidence(
+            verif_claim,
+            evidence,
+            embed_fn=embed_texts_batch,
+            claim_keywords=claim_keywords,
+            needs_context=needs_context,
+        )
 
     status = nli_result["verdict"]
     verification_status = nli_result.get("verification_status", "UNVERIFIED")
@@ -2403,12 +2457,6 @@ def analyze_response(request: AnalyzeRequest):
         query_map: Dict[int, str] = {}
         unique_queries: List[str] = []
 
-        topic_query = ""
-        if important_keywords:
-            topic_query = sanitize_search_query(" ".join(important_keywords[:6]), max_chars=140)
-            if topic_query:
-                unique_queries.append(topic_query)
-
         for idx in uncached_indices:
             item = claim_items[idx]
             verif_claim = item.get("verification_text") or item["claim"]
@@ -2417,24 +2465,39 @@ def analyze_response(request: AnalyzeRequest):
             if sq not in unique_queries:
                 unique_queries.append(sq)
 
-        with ThreadPoolExecutor(max_workers=min(5, max(1, len(unique_queries)))) as pool:
-            future_to_q = {pool.submit(retrieve_sources, q, "complex"): q for q in unique_queries}
-            for fut in as_completed(future_to_q):
+        if important_keywords:
+            topic_query = sanitize_search_query(" ".join(important_keywords[:6]), max_chars=140)
+            if topic_query and topic_query not in unique_queries:
+                unique_queries.append(topic_query)
+
+        search_queries = unique_queries[:8]
+        search_pool = ThreadPoolExecutor(max_workers=min(5, max(1, len(search_queries))))
+        try:
+            future_to_q = {search_pool.submit(retrieve_sources, q, "complex"): q for q in search_queries}
+            for fut in as_completed(future_to_q, timeout=20):
                 q = future_to_q[fut]
                 try:
                     search_cache[q] = fut.result()
                 except Exception as e:
                     print(f"Parallel search error for '{q[:40]}': {e}")
                     search_cache[q] = []
+        except Exception as e:
+            print("Parallel search timeout/warning:", e)
+        finally:
+            search_pool.shutdown(wait=False, cancel_futures=True)
 
-        # Collect all unique sources across topic + uncached claims and batch-index once
+        # Round-robin across claim queries so every claim gets trusted sources indexed
         all_batch_sources = []
-        for q in unique_queries:
-            for src in search_cache.get(q, []):
-                u = normalize_url(getattr(src, "url", ""))
-                if u and u not in session_urls:
-                    session_urls.append(u)
-                all_batch_sources.append(src)
+        query_lists = [search_cache.get(q, []) for q in search_queries]
+        max_len = max((len(lst) for lst in query_lists), default=0)
+        for pos in range(max_len):
+            for lst in query_lists:
+                if pos < len(lst):
+                    src = lst[pos]
+                    u = normalize_url(getattr(src, "url", ""))
+                    if u and u not in session_urls:
+                        session_urls.append(u)
+                    all_batch_sources.append(src)
 
         index_sources(all_batch_sources)
 
@@ -2550,7 +2613,8 @@ def analyze_response(request: AnalyzeRequest):
             if r["status"] == "SUPPORTED":
                 weighted_sum += imp * 1.0
             elif r["status"] == "PARTIALLY SUPPORTED":
-                weighted_sum += imp * 0.5
+                contra_val = float((r.get("nli") or {}).get("contradiction", 0.0))
+                weighted_sum += imp * (0.75 if contra_val < 0.20 else 0.50)
         factual_accuracy = round((weighted_sum / total_imp) * 100, 2) if total_imp > 0 else 0.0
         reliability = factual_accuracy
         evidence_confidence = round(

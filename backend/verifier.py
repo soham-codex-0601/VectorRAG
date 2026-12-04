@@ -309,14 +309,21 @@ def analyze_factual_consistency(claim: str, evidence_text: str) -> Dict[str, Any
                 numeric_conflict = True
                 break
 
-        # Check 4-digit years only when BOTH claim and evidence cite specific years
+        # Check 4-digit years only when BOTH cite 1 specific year in matching event context
         if not numeric_conflict:
             claim_years = set(YEAR_RE.findall(claim))
             ev_years = set(YEAR_RE.findall(clean_ev))
-            if claim_years and ev_years and not (claim_years & ev_years):
-                # Only treat as potential conflict if evidence is a single tight passage
-                # rather than a multi-year historical timeline mentioning 3+ years
-                if len(ev_years) <= 2:
+            if len(claim_years) == 1 and len(ev_years) == 1 and claim_years != ev_years:
+                def _year_ctx(txt: str, yr: str) -> set:
+                    toks = [t.lower() for t in tokenize_unicode_words(txt)]
+                    for idx, tok in enumerate(toks):
+                        if yr in tok:
+                            win = toks[max(0, idx - 3) : idx] + toks[idx + 1 : idx + 4]
+                            return {w for w in win if w not in STOPWORDS and len(w) >= 3}
+                    return set()
+                c_yr, e_yr = next(iter(claim_years)), next(iter(ev_years))
+                c_ctx, e_ctx = _year_ctx(claim, c_yr), _year_ctx(clean_ev, e_yr)
+                if not c_ctx or not e_ctx or (c_ctx & e_ctx):
                     numeric_conflict = True
 
     entity_overlap: Optional[float] = None
@@ -580,7 +587,7 @@ def compute_hallucination_metrics(
         )
         if source_agreement >= 0.70:
             raw_risk *= 0.85
-        hallucination_score = round(max(1.0, min(22.0, raw_risk * 100.0)), 2)
+        hallucination_score = round(max(1.0, min(18.0, raw_risk * 100.0)), 2)
         level = "NONE" if hallucination_score < 15.0 else "LOW"
         return hallucination_score, level
 
@@ -590,6 +597,9 @@ def compute_hallucination_metrics(
             + (1.0 - max(entailment, cosine_similarity * 0.85)) * 0.30
             + (1.0 - keyword_overlap) * 0.15
         )
+        if contradiction < 0.20:
+            hallucination_score = round(max(12.0, min(28.0, raw_risk * 85.0)), 2)
+            return hallucination_score, "LOW"
         hallucination_score = round(max(22.0, min(48.0, raw_risk * 100.0)), 2)
         level = "LOW" if hallucination_score < 35.0 else "MODERATE"
         return hallucination_score, level
@@ -688,6 +698,11 @@ def verify_claim_against_evidence(
     ]
 
     raw_predictions = model.predict(pairs, apply_softmax=False)
+    claim_has_neg = bool(set(normalize_text(clean_claim).split()) & NEGATION_WORDS)
+    aff_claim = ""
+    if claim_has_neg:
+        aff_claim = re.sub(r"^\s*(?:no|yes)[,!\s]+", "", clean_claim, flags=re.IGNORECASE)
+        aff_claim = re.sub(r"\b(?:not|never|no)\b\s*", "", aff_claim, flags=re.IGNORECASE).strip()
 
     details = []
     for item, prediction in zip(relevant, raw_predictions):
@@ -702,12 +717,25 @@ def verify_claim_against_evidence(
         kw_score = item["phrase_bonus"]
         topical_overlap = max(kw_score, item["lexical_score"])
 
-        # Guard 1: Off-topic / low-keyword-overlap evidence cannot produce valid contradictions.
-        # Small NLI models label mismatched premises as contradiction; shift excess contradiction to neutral.
-        if (cos_sim < 0.48 or topical_overlap < 0.25) and c_prob > 0.25:
-            damp = c_prob * 0.65
+        # Guard 1: Off-topic / low-overlap or ungrounded NLI contradiction damping.
+        if (cos_sim < 0.55 or topical_overlap < 0.30) and c_prob > 0.25:
+            damp = c_prob * 0.70
             c_prob -= damp
             n_prob += damp
+        elif not fc.get("numeric_conflict") and not fc.get("negation_mismatch") and cos_sim < 0.65 and c_prob > 0.35 and e_prob < 0.35:
+            damp = c_prob * 0.45
+            c_prob -= damp
+            n_prob += damp
+
+        # Guard 1b: For negated/corrective claims ("No, X is not Y"), only accept high contradiction
+        # if the evidence actually entails the affirmative ("X is Y")
+        if claim_has_neg and aff_claim and c_prob > 0.35 and not fc.get("numeric_conflict"):
+            ev_txt = item.get("focused_text") or item.get("text", "")
+            aff_probs = convert_nli_output(model.predict([[ev_txt, aff_claim]], apply_softmax=False)[0])
+            if aff_probs["entailment"] < 0.50:
+                damp = c_prob * 0.80
+                c_prob -= damp
+                n_prob += damp
 
         # Guard 2: Only reinforce contradiction for genuine unit/year conflicts on high-alignment evidence
         if (
@@ -770,17 +798,18 @@ def verify_claim_against_evidence(
 
     strong_support = [
         d for d in eval_details
-        if (d["entailment"] >= 0.62 and d["evidence_weight"] >= 0.50)
-        or (d["cosine_similarity"] >= 0.72 and d["topical_overlap"] >= 0.50 and d["contradiction"] < 0.22)
+        if (d["entailment"] >= 0.55 and d["evidence_weight"] >= 0.45 and d["contradiction"] < 0.22)
+        or (d["cosine_similarity"] >= 0.68 and d["topical_overlap"] >= 0.45 and d["contradiction"] < 0.22)
     ]
     strong_contradiction = [
         d for d in topical_details
-        if d["contradiction"] >= 0.70
-        and d["cosine_similarity"] >= 0.55
-        and d["topical_overlap"] >= 0.35
-        and d["contradiction"] > d["entailment"] + 0.15
+        if d["contradiction"] >= 0.72
+        and d["cosine_similarity"] >= 0.58
+        and d["topical_overlap"] >= 0.38
+        and d["contradiction"] > d["entailment"] + 0.20
     ]
 
+    best_entail = max(d["entailment"] for d in eval_details)
     best_cos = max(d["cosine_similarity"] for d in details)
     avg_cos = sum(d["cosine_similarity"] * max(d["evidence_weight"], 0.01) for d in eval_details) / total_weight
     best_kw = max(d["topical_overlap"] for d in details)
@@ -793,28 +822,28 @@ def verify_claim_against_evidence(
     ) and (best_num_consistency is None or best_num_consistency < 0.5)
 
     # Calibrated verdict logic combining NLI + Semantic Cosine + Keyword/Numeric grounding
-    if strong_contradiction and (not strong_support or contradiction >= entailment + 0.10):
+    if strong_contradiction and (not strong_support or contradiction >= entailment + 0.15):
         verdict = "CONTRADICTED"
-    elif contradiction >= 0.58 and contradiction > entailment + 0.12 and bool(topical_details):
+    elif contradiction >= 0.65 and contradiction > entailment + 0.15 and bool(topical_details):
         verdict = "CONTRADICTED"
     elif any_num_conflict and contradiction >= 0.25 and entailment < 0.25:
         verdict = "CONTRADICTED"
     elif strong_support and not strong_contradiction:
         verdict = "SUPPORTED"
-    elif entailment >= 0.52 and entailment > contradiction + 0.08:
+    elif (entailment >= 0.48 or best_entail >= 0.55) and entailment >= contradiction + 0.08 and contradiction < 0.22:
         verdict = "SUPPORTED"
     elif (
-        best_cos >= 0.64
-        and best_kw >= 0.45
-        and entailment >= 0.25
-        and contradiction < 0.20
+        best_cos >= 0.60
+        and best_kw >= 0.40
+        and contradiction < 0.18
+        and (entailment >= 0.20 or best_entail >= 0.30)
         and entailment >= contradiction
         and not any_num_conflict
     ):
         verdict = "SUPPORTED"
     elif (
-        best_cos >= 0.75
-        and best_kw >= 0.55
+        best_cos >= 0.70
+        and best_kw >= 0.50
         and contradiction < 0.18
         and not any_num_conflict
     ):
@@ -824,10 +853,10 @@ def verify_claim_against_evidence(
     elif entailment >= 0.25 and contradiction >= 0.25:
         verdict = "PARTIALLY SUPPORTED"
     elif (
-        best_cos >= 0.48
-        and best_kw >= 0.30
+        best_cos >= 0.45
+        and best_kw >= 0.28
         and contradiction < 0.30
-        and (entailment >= 0.18 or best_cos >= 0.58)
+        and (entailment >= 0.15 or best_cos >= 0.54)
     ):
         verdict = "PARTIALLY SUPPORTED"
     else:
