@@ -33,13 +33,20 @@ async function resetContentScriptState(softReset = false) {
 
         if (!tab || !tab.id || !tab.url) return;
 
-        const supportedDomains = [
-            "chatgpt.com",
-            "chat.openai.com",
-            "gemini.google.com",
-            "claude.ai",
-            "copilot.microsoft.com"
-        ];
+       function isSupportedAIUrl(url) {
+    if (!url) return false;
+
+    const u = url.toLowerCase();
+
+    return (
+        u.includes("chatgpt.com") ||
+        u.includes("chat.openai.com") ||
+        u.includes("gemini.google.com") ||
+        u.includes("claude.ai") ||
+        u.includes("grok.com") ||
+        u.includes("copilot.microsoft.com")
+    );
+}
 
         let hostname;
 
@@ -130,12 +137,15 @@ async function loadData() {
 
 function isSupportedAIUrl(url) {
     if (!url) return false;
+
     const u = url.toLowerCase();
+
     return (
         u.includes("chatgpt.com") ||
         u.includes("chat.openai.com") ||
         u.includes("gemini.google.com") ||
         u.includes("claude.ai") ||
+        u.includes("grok.com") ||
         u.includes("copilot.microsoft.com")
     );
 }

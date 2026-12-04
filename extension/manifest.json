@@ -43,8 +43,11 @@
         "https://chatgpt.com/*",
         "https://chat.openai.com/*",
         "https://gemini.google.com/*",
+        "https://copilot.microsoft.com/*",
+        "https://grok.com/*",
+        "https://*.grok.com/*",
         "https://claude.ai/*",
-        "https://copilot.microsoft.com/*"
+        "https://*.claude.ai/*"
       ],
       "js": [
         "content.js"

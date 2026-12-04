@@ -1,636 +1,4 @@
-// // =========================================================
-// // ADAPTIVE RAG CONTENT SCRIPT
-// // Modular platform extractors (Gemini & ChatGPT + fallbacks)
-// // =========================================================
-
-// console.log("[RAG] content.js loaded!");
-
-// let lastDetectedAnswer = "";
-// let lastUserPrompt = "";
-// let lastUrl = location.href;
-// let domHadMessages = false;
-
-// let tickTimer = null;
-// let streamEndTimer = null;
-// let observer = null;
-// let streamingSince = 0;
-
-// // =========================================================
-// // HELPERS
-// // =========================================================
-// function cleanText(t) {
-//     if (!t) return "";
-//     return String(t)
-//         .replace(/[\u200B-\u200D\uFEFF\u2060]/g, "")
-//         .replace(/\r\n?/g, "\n")
-//         .split("\n")
-//         .map(line => line.replace(/[ \t\u00A0]+/g, " ").trim())
-//         .join("\n")
-//         .replace(/\n{3,}/g, "\n\n")
-//         .trim();
-// }
-
-// function getPlatform() {
-//     const h = location.hostname.toLowerCase();
-//     if (h.includes("chatgpt") || h.includes("openai")) return "ChatGPT";
-//     if (h.includes("gemini")) return "Gemini";
-//     if (h.includes("claude")) return "Claude";
-//     if (h.includes("copilot")) return "Copilot";
-//     if (h.includes("perplexity")) return "Perplexity";
-//     return "AI";
-// }
-
-// function isElementVisible(el) {
-//     if (!el) return false;
-//     try {
-//         const style = window.getComputedStyle(el);
-//         if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
-//             return false;
-//         }
-//         const rect = el.getBoundingClientRect();
-//         return rect.width > 0 && rect.height > 0;
-//     } catch (_) {
-//         return false;
-//     }
-// }
-
-// const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "BUTTON", "NAV", "TEXTAREA", "INPUT", "SELECT"]);
-// const BLOCK_TAGS = new Set(["P", "DIV", "SECTION", "ARTICLE", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "PRE", "BLOCKQUOTE", "TR"]);
-
-// function readCleanDOMText(root, extraSkipSelectors = []) {
-//     if (!root) return "";
-
-//     const shouldSkipElement = (el) => {
-//         if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
-//         if (SKIP_TAGS.has(el.tagName)) return true;
-//         if (el.getAttribute("aria-hidden") === "true") return true;
-//         if (el.getAttribute("role") === "button") return true;
-//         if (el.classList && (el.classList.contains("sr-only") || el.classList.contains("katex-mathml"))) return true;
-//         for (const sel of extraSkipSelectors) {
-//             try {
-//                 if (el.matches(sel)) return true;
-//             } catch (_) {}
-//         }
-//         try {
-//             const st = window.getComputedStyle(el);
-//             if (st.display === "none" || st.visibility === "hidden") return true;
-//         } catch (_) {}
-//         return false;
-//     };
-
-//     const parts = [];
-//     const walk = (node) => {
-//         if (!node) return;
-//         if (node.nodeType === Node.TEXT_NODE) {
-//             if (node.nodeValue) parts.push(node.nodeValue);
-//             return;
-//         }
-//         if (node.nodeType !== Node.ELEMENT_NODE) return;
-//         if (node !== root && shouldSkipElement(node)) return;
-
-//         if (node.tagName === "BR") {
-//             parts.push("\n");
-//             return;
-//         }
-
-//         const isCell = node.tagName === "TD" || node.tagName === "TH";
-//         const isBlock = node !== root && BLOCK_TAGS.has(node.tagName);
-//         if (isBlock) parts.push("\n");
-
-//         // Traverse shadowRoot if present (custom web components like Gemini)
-//         if (node.shadowRoot) {
-//             for (const child of node.shadowRoot.childNodes) {
-//                 walk(child);
-//             }
-//         }
-//         for (const child of node.childNodes) {
-//             walk(child);
-//         }
-
-//         if (isCell) parts.push(" | ");
-//         if (isBlock) parts.push("\n");
-//     };
-
-//     walk(root);
-//     let text = cleanText(parts.join(""));
-
-//     // Fallback to live innerText / textContent if walker returned empty
-//     if (!text) {
-//         text = cleanText(root.innerText || root.textContent || "");
-//     }
-//     return text;
-// }
-
-// function filterTopLevelElements(nodeList) {
-//     const arr = Array.from(nodeList);
-//     return arr.filter(el => !arr.some(other => other !== el && other.contains(el)));
-// }
-
-// function isActivelyStreaming() {
-//     const platform = getPlatform();
-//     const stopSelectors = [
-//         'button[data-testid="stop-button"]',
-//         'button[aria-label*="Stop streaming" i]',
-//         'button[aria-label*="Stop generating" i]',
-//         'button[aria-label*="Stop response" i]',
-//         '[data-is-streaming="true"]',
-//         '.result-streaming',
-//     ];
-//     if (platform === "Gemini") {
-//         stopSelectors.push('mat-icon[fonticon="stop"]', 'button[aria-label="Stop"]');
-//     }
-//     for (const sel of stopSelectors) {
-//         try {
-//             const els = document.querySelectorAll(sel);
-//             for (const el of els) {
-//                 if (isElementVisible(el)) return true;
-//             }
-//         } catch (_) {}
-//     }
-//     return false;
-// }
-
-// // =========================================================
-// // MODULAR PLATFORM EXTRACTORS
-// // =========================================================
-// const PLATFORM_EXTRACTORS = {
-//     ChatGPT: {
-//         getLatestResponse() {
-//             const skip = [
-//                 'form',
-//                 '#prompt-textarea',
-//                 '[data-testid="copy-turn-action-button"]',
-//                 '[data-testid="good-response-turn-action-button"]',
-//                 '[data-testid="bad-response-turn-action-button"]',
-//                 '[data-testid="voice-play-turn-action-button"]'
-//             ];
-
-//             const stripChatGPTPrefix = (txt) =>
-//                 txt.replace(/^(?:ChatGPT said|Assistant said)\s*:?\s*\n*/i, "").trim();
-
-//             // 1. Explicit assistant message containers (scan backwards for latest non-empty)
-//             const msgSelectors = [
-//                 '[data-message-author-role="assistant"]',
-//                 '[data-message-role="assistant"]',
-//                 'article[data-turn="assistant"]',
-//                 '[data-turn="assistant"]',
-//                 '[data-message-model-slug]',
-//                 '[data-testid^="conversation-turn-"] .agent-turn',
-//             ];
-
-//             for (const sel of msgSelectors) {
-//                 const turns = document.querySelectorAll(sel);
-//                 for (let i = turns.length - 1; i >= 0; i--) {
-//                     const turn = turns[i];
-//                     const mdBlocks = filterTopLevelElements(
-//                         turn.querySelectorAll('.markdown, .prose, [class*="markdown"]')
-//                     );
-//                     if (mdBlocks.length) {
-//                         const combined = cleanText(
-//                             mdBlocks
-//                                 .map(b => readCleanDOMText(b, skip))
-//                                 .filter(Boolean)
-//                                 .join("\n\n")
-//                         );
-//                         if (combined.length > 20) return stripChatGPTPrefix(combined);
-//                     }
-//                     const txt = stripChatGPTPrefix(readCleanDOMText(turn, skip));
-//                     if (txt.length > 20) return txt;
-//                 }
-//             }
-
-//             // 2. Conversation-turn / article wrappers (distinguishing user vs assistant turns)
-//             const convTurns = document.querySelectorAll('[data-testid^="conversation-turn-"], main article');
-//             for (let i = convTurns.length - 1; i >= 0; i--) {
-//                 const turn = convTurns[i];
-//                 if (turn.querySelector('[data-message-author-role="user"], [data-message-role="user"], [data-turn="user"]')) {
-//                     continue;
-//                 }
-//                 const rawTurn = (turn.innerText || turn.textContent || "").trim();
-//                 if (/^You said\s*:/i.test(rawTurn) && !/ChatGPT said\s*:/i.test(rawTurn)) {
-//                     continue;
-//                 }
-//                 const mdBlocks = filterTopLevelElements(
-//                     turn.querySelectorAll('.markdown, .prose, [class*="markdown"]')
-//                 );
-//                 if (mdBlocks.length) {
-//                     const combined = cleanText(
-//                         mdBlocks
-//                             .map(b => readCleanDOMText(b, skip))
-//                             .filter(Boolean)
-//                             .join("\n\n")
-//                     );
-//                     if (combined.length > 20) return stripChatGPTPrefix(combined);
-//                 }
-//                 const txt = stripChatGPTPrefix(readCleanDOMText(turn, skip));
-//                 if (txt.length > 20) return txt;
-//             }
-
-//             // 3. Fallback: latest substantial markdown/prose block inside <main> (outside composer form)
-//             const mainEl = document.querySelector("main") || document.body;
-//             if (mainEl) {
-//                 const allMd = filterTopLevelElements(
-//                     mainEl.querySelectorAll('.markdown, .prose, [class*="markdown"]')
-//                 );
-//                 for (let i = allMd.length - 1; i >= 0; i--) {
-//                     const block = allMd[i];
-//                     if (block.closest("form, aside, nav, [data-message-author-role='user']")) continue;
-//                     const txt = stripChatGPTPrefix(readCleanDOMText(block, skip));
-//                     if (txt.length > 20) return txt;
-//                 }
-//             }
-//             return "";
-//         },
-//         getLatestPrompt() {
-//             const sels = [
-//                 '[data-message-author-role="user"]',
-//                 '[data-message-role="user"]',
-//                 '[data-turn="user"]'
-//             ];
-//             for (const sel of sels) {
-//                 const els = document.querySelectorAll(sel);
-//                 if (els.length) {
-//                     const txt = readCleanDOMText(els[els.length - 1]);
-//                     if (txt) return txt;
-//                 }
-//             }
-//             return "";
-//         },
-//         hasMessages() {
-//             return Boolean(document.querySelector(
-//                 '[data-message-author-role], [data-message-role], [data-testid^="conversation-turn-"], main article, main .markdown'
-//             ));
-//         }
-//     },
-
-//     Gemini: {
-//         getLatestResponse() {
-//             const skip = [
-//                 'mat-icon',
-//                 '.response-container-footer',
-//                 '.model-thoughts',
-//                 'model-thoughts',
-//                 '[data-test-id="thoughts-content"]',
-//             ];
-//             const containers = document.querySelectorAll('model-response, response-container, [data-response-index]');
-//             for (let i = containers.length - 1; i >= 0; i--) {
-//                 const last = containers[i];
-//                 const bodyEls = filterTopLevelElements(
-//                     last.querySelectorAll('message-content.model-response-text, .model-response-text, .markdown-main-panel')
-//                 );
-//                 if (bodyEls.length) {
-//                     const combined = cleanText(
-//                         bodyEls
-//                             .map(b => readCleanDOMText(b, skip))
-//                             .filter(Boolean)
-//                             .join("\n\n")
-//                     );
-//                     if (combined.length > 20) return combined;
-//                 }
-//                 const txt = readCleanDOMText(last, skip);
-//                 if (txt.length > 20) return txt;
-//             }
-//             const directSelectors = [
-//                 'message-content.model-response-text',
-//                 '.model-response-text',
-//                 '.markdown-main-panel',
-//                 '.response-content',
-//                 '[id*="model-response"]',
-//                 '[class*="model-response"]',
-//             ];
-//             for (const sel of directSelectors) {
-//                 const els = document.querySelectorAll(sel);
-//                 for (let i = els.length - 1; i >= 0; i--) {
-//                     const txt = readCleanDOMText(els[i], skip);
-//                     if (txt.length > 20) return txt;
-//                 }
-//             }
-//             return "";
-//         },
-//         getLatestPrompt() {
-//             const sels = ['user-query', '.query-text', '[data-testid*="user"]', '[class*="user-query"]'];
-//             for (const sel of sels) {
-//                 const els = document.querySelectorAll(sel);
-//                 if (els.length) {
-//                     const txt = readCleanDOMText(els[els.length - 1]);
-//                     if (txt) return txt;
-//                 }
-//             }
-//             return "";
-//         },
-//         hasMessages() {
-//             return Boolean(document.querySelector('model-response, message-content, user-query, response-container'));
-//         }
-//     }
-// };
-
-// function getGenericResponse() {
-//     const selectors = [
-//         '.font-claude-message',
-//         '[data-content="ai-message"]',
-//         '[class*="ai-message"]',
-//         '[data-message-author-role="assistant"]',
-//         '.markdown',
-//         '.prose',
-//         '[class*="assistant"]',
-//         '[class*="response"]'
-//     ];
-//     for (const sel of selectors) {
-//         const els = document.querySelectorAll(sel);
-//         for (let i = els.length - 1; i >= 0; i--) {
-//             const txt = readCleanDOMText(els[i]);
-//             if (txt.length > 20) return txt;
-//         }
-//     }
-//     return "";
-// }
-
-// function getLatestResponse() {
-//     const platform = getPlatform();
-//     const extractor = PLATFORM_EXTRACTORS[platform];
-//     if (extractor) {
-//         const txt = extractor.getLatestResponse();
-//         if (txt) return txt;
-//     }
-//     return getGenericResponse();
-// }
-
-// function getLatestUserPrompt() {
-//     const platform = getPlatform();
-//     const extractor = PLATFORM_EXTRACTORS[platform];
-//     if (extractor) {
-//         const p = extractor.getLatestPrompt();
-//         if (p) return p;
-//     }
-//     const selectors = [
-//         '[data-message-author-role="user"]',
-//         '[data-testid*="user"]',
-//         '[class*="user-message"]',
-//         '[class*="human-message"]'
-//     ];
-//     for (const sel of selectors) {
-//         const els = document.querySelectorAll(sel);
-//         if (els.length > 0) {
-//             const txt = readCleanDOMText(els[els.length - 1]);
-//             if (txt) return txt;
-//         }
-//     }
-//     return "";
-// }
-
-// function domHasAnyMessages() {
-//     const platform = getPlatform();
-//     const extractor = PLATFORM_EXTRACTORS[platform];
-//     if (extractor) return extractor.hasMessages();
-//     const probes = [
-//         '[data-message-author-role="user"]',
-//         '[data-message-author-role="assistant"]',
-//         'model-response',
-//         'message-content'
-//     ];
-//     for (const sel of probes) {
-//         if (document.querySelector(sel)) return true;
-//     }
-//     return false;
-// }
-
-// // =========================================================
-// // SEND HELPERS
-// // =========================================================
-// async function storeResponse(answer) {
-//     try {
-//         await chrome.storage.local.set({
-//             latestAnswer: answer,
-//             platform: getPlatform(),
-//             sourceWebsite: location.hostname,
-//             sourceURL: location.href,
-//             detectedAt: new Date().toISOString()
-//         });
-//     } catch (_) {}
-// }
-
-// async function notifySidePanel(answer) {
-//     const payload = {
-//         answer: answer,
-//         platform: getPlatform(),
-//         website: location.hostname,
-//         url: location.href
-//     };
-//     try {
-//         await chrome.runtime.sendMessage({ type: "NEW_AI_RESPONSE", ...payload });
-//     } catch (_) {}
-//     try {
-//         await chrome.runtime.sendMessage({ type: "AI_RESPONSE_DETECTED", ...payload });
-//     } catch (_) {}
-// }
-
-// async function notifyUIReset() {
-//     try {
-//         await chrome.storage.local.remove([
-//             "latestAnswer",
-//             "latestResult",
-//             "platform",
-//             "sourceWebsite",
-//             "sourceURL",
-//             "detectedAt"
-//         ]);
-//     } catch (_) {}
-
-//     try {
-//         await chrome.runtime.sendMessage({
-//             type: "UI_RESET",
-//             answer: "",
-//             platform: "Waiting...",
-//             website: "",
-//             url: ""
-//         });
-//     } catch (_) {}
-// }
-
-// // =========================================================
-// // DETECTION ENGINE
-// // =========================================================
-// async function tick(force = false) {
-//     if (document.hidden && !force) return;
-
-//     const currentUrl = location.href;
-//     if (currentUrl !== lastUrl) {
-//         lastUrl = currentUrl;
-//         lastDetectedAnswer = "";
-//         lastUserPrompt = "";
-//         await notifyUIReset();
-//         if (!domHasAnyMessages()) {
-//             return;
-//         }
-//     }
-
-//     const hasMessages = domHasAnyMessages();
-//     if (domHadMessages && !hasMessages) {
-//         lastDetectedAnswer = "";
-//         lastUserPrompt = "";
-//         await notifyUIReset();
-//         domHadMessages = false;
-//         return;
-//     }
-//     domHadMessages = hasMessages;
-
-//     const currentPrompt = getLatestUserPrompt();
-//     if (currentPrompt && currentPrompt !== lastUserPrompt) {
-//         lastUserPrompt = currentPrompt;
-//         lastDetectedAnswer = "";
-//         try {
-//             await chrome.runtime.sendMessage({
-//                 type: "UI_RESET",
-//                 answer: "",
-//                 platform: "Waiting...",
-//                 website: "",
-//                 url: ""
-//             });
-//         } catch (_) {}
-//     }
-
-//     if (!force && isActivelyStreaming()) {
-//         if (!streamingSince) streamingSince = Date.now();
-//         // Safety valve: if streaming indicator stays visible > 8s with a stable response, capture anyway
-//         if (Date.now() - streamingSince < 8000) {
-//             return;
-//         }
-//     } else {
-//         streamingSince = 0;
-//     }
-
-//     const answer = getLatestResponse();
-//     if (!answer) return;
-//     if (answer === lastDetectedAnswer) return;
-
-//     lastDetectedAnswer = answer;
-//     streamingSince = 0;
-//     console.log("[RAG] Complete response captured (" + getPlatform() + "), length:", answer.length);
-
-//     await storeResponse(answer);
-//     await notifySidePanel(answer);
-// }
-
-// // =========================================================
-// // STREAMING-AWARE OBSERVER
-// // =========================================================
-// function scheduleStreamCheck(delayMs = 1200) {
-//     if (streamEndTimer) clearTimeout(streamEndTimer);
-//     streamEndTimer = setTimeout(() => {
-//         streamEndTimer = null;
-//         if (isActivelyStreaming()) {
-//             if (!streamingSince) streamingSince = Date.now();
-//             if (Date.now() - streamingSince < 8000) {
-//                 scheduleStreamCheck(1500);
-//                 return;
-//             }
-//         }
-//         tick(true);
-//     }, delayMs);
-// }
-
-// function startStreamObserver() {
-//     if (observer) return;
-//     if (!document.body) { setTimeout(startStreamObserver, 500); return; }
-
-//     observer = new MutationObserver(() => {
-//         const delay = isActivelyStreaming() ? 1800 : 1000;
-//         scheduleStreamCheck(delay);
-//     });
-
-//     observer.observe(document.body, {
-//         childList: true,
-//         subtree: true,
-//         characterData: true
-//     });
-// }
-
-// function cleanupObservers() {
-//     if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
-//     if (streamEndTimer) { clearTimeout(streamEndTimer); streamEndTimer = null; }
-//     if (observer) { observer.disconnect(); observer = null; }
-// }
-
-// function start() {
-//     if (!document.body) { setTimeout(start, 500); return; }
-//     tick(false);
-//     if (!tickTimer) {
-//         tickTimer = setInterval(() => tick(false), 10000);
-//     }
-//     startStreamObserver();
-// }
-
-// if (document.readyState === "loading") {
-//     document.addEventListener("DOMContentLoaded", start);
-// } else {
-//     start();
-// }
-
-// window.addEventListener("pagehide", cleanupObservers);
-
-// document.addEventListener("visibilitychange", () => {
-//     if (document.hidden) return;
-//     const hasMessages = domHasAnyMessages();
-//     if (domHadMessages && !hasMessages) {
-//         lastDetectedAnswer = "";
-//         lastUserPrompt = "";
-//         notifyUIReset();
-//     }
-//     domHadMessages = hasMessages;
-//     setTimeout(() => tick(true), 300);
-// });
-
-// window.addEventListener("focus", () => {
-//     if (document.hidden) return;
-//     setTimeout(() => tick(true), 300);
-// });
-
-// // =========================================================
-// // MESSAGES FROM SIDE PANEL / BACKGROUND
-// // =========================================================
-// chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-//     if (!message || !message.type) return false;
-
-//     if (message.type === "GET_LATEST_RESPONSE") {
-//         const answer = getLatestResponse();
-//         sendResponse({
-//             success: Boolean(answer),
-//             answer: answer,
-//             platform: getPlatform(),
-//             website: location.hostname,
-//             url: location.href,
-//             streaming: isActivelyStreaming()
-//         });
-//         return true;
-//     }
-
-//     if (message.type === "FORCE_DETECT_LATEST_RESPONSE") {
-//         if (streamEndTimer) { clearTimeout(streamEndTimer); streamEndTimer = null; }
-//         lastDetectedAnswer = "";
-//         tick(true);
-//         sendResponse({ success: true });
-//         return true;
-//     }
-
-//     if (message.type === "RESET_DETECTION_STATE") {
-//         lastDetectedAnswer = "";
-//         lastUserPrompt = message.softReset === true ? lastUserPrompt : "";
-//         if (streamEndTimer) { clearTimeout(streamEndTimer); streamEndTimer = null; }
-//         sendResponse({ success: true });
-//         return true;
-//     }
-
-//     return false;
-// });
-
-// console.log("[RAG] content script ready!");
-
-// =========================================================
-// ADAPTIVE RAG CONTENT SCRIPT
-// Modular platform extractors (Gemini & ChatGPT + fallbacks)
-// =========================================================
-
-console.log("[RAG] content.js loaded!");
+console.log("[RAG] Updated content.js loaded!");
 
 let lastDetectedAnswer = "";
 let lastUserPrompt = "";
@@ -640,13 +8,21 @@ let domHadMessages = false;
 let tickTimer = null;
 let streamEndTimer = null;
 let observer = null;
-let streamingSince = 0;
+
+let candidateAnswer = "";
+let candidateSince = 0;
+let answerAtPromptStart = "";
+
+const STABILITY_DELAY = 1200;
+const POLL_INTERVAL = 2000;
 
 // =========================================================
 // HELPERS
 // =========================================================
+
 function cleanText(t) {
     if (!t) return "";
+
     return String(t)
         .replace(/[\u200B-\u200D\uFEFF\u2060]/g, "")
         .replace(/\r\n?/g, "\n")
@@ -659,77 +35,154 @@ function cleanText(t) {
 
 function getPlatform() {
     const h = location.hostname.toLowerCase();
-    if (h.includes("chatgpt") || h.includes("openai")) return "ChatGPT";
-    if (h.includes("gemini")) return "Gemini";
+
+    if (h.includes("grok.com")) return "Grok";
+
+    if (h.includes("chatgpt") || h.includes("openai")) {
+        return "ChatGPT";
+    }
+
+    if (h.includes("gemini")) {
+        return "Gemini";
+    }
+
     if (h.includes("claude")) return "Claude";
     if (h.includes("copilot")) return "Copilot";
     if (h.includes("perplexity")) return "Perplexity";
+
     return "AI";
 }
 
 function isElementVisible(el) {
     if (!el) return false;
+
     try {
         const style = window.getComputedStyle(el);
-        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+
+        if (
+            style.display === "none" ||
+            style.visibility === "hidden" ||
+            style.opacity === "0"
+        ) {
             return false;
         }
+
         const rect = el.getBoundingClientRect();
+
         return rect.width > 0 && rect.height > 0;
+
     } catch (_) {
         return false;
     }
 }
 
-const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "BUTTON", "NAV", "TEXTAREA", "INPUT", "SELECT"]);
-const BLOCK_TAGS = new Set(["P", "DIV", "SECTION", "ARTICLE", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "PRE", "BLOCKQUOTE", "TR"]);
+const SKIP_TAGS = new Set([
+    "SCRIPT",
+    "STYLE",
+    "NOSCRIPT",
+    "SVG",
+    "BUTTON",
+    "NAV",
+    "TEXTAREA",
+    "INPUT",
+    "SELECT"
+]);
+
+const BLOCK_TAGS = new Set([
+    "P", "DIV", "SECTION", "ARTICLE",
+    "LI", "H1", "H2", "H3", "H4",
+    "H5", "H6", "PRE", "BLOCKQUOTE", "TR"
+]);
 
 function readCleanDOMText(root, extraSkipSelectors = []) {
     if (!root) return "";
 
     const shouldSkipElement = (el) => {
-        if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
-        if (SKIP_TAGS.has(el.tagName)) return true;
-        if (el.getAttribute("aria-hidden") === "true") return true;
-        if (el.getAttribute("role") === "button") return true;
-        if (el.classList && (el.classList.contains("sr-only") || el.classList.contains("katex-mathml"))) return true;
-        for (const sel of extraSkipSelectors) {
-            try {
-                if (el.matches(sel)) return true;
-            } catch (_) { }
+        if (!el || el.nodeType !== Node.ELEMENT_NODE) {
+            return false;
         }
+
+        if (SKIP_TAGS.has(el.tagName)) return true;
+
+        if (el.getAttribute("aria-hidden") === "true") {
+            return true;
+        }
+
+        if (el.getAttribute("role") === "button") {
+            return true;
+        }
+
+        if (
+            el.classList &&
+            (
+                el.classList.contains("sr-only") ||
+                el.classList.contains("katex-mathml")
+            )
+        ) {
+            return true;
+        }
+
+        for (const selector of extraSkipSelectors) {
+            try {
+                if (el.matches(selector)) return true;
+            } catch (_) {}
+        }
+
         try {
-            const st = window.getComputedStyle(el);
-            if (st.display === "none" || st.visibility === "hidden") return true;
-        } catch (_) { }
+            const style = window.getComputedStyle(el);
+
+            if (
+                style.display === "none" ||
+                style.visibility === "hidden"
+            ) {
+                return true;
+            }
+        } catch (_) {}
+
         return false;
     };
 
     const parts = [];
+
     const walk = (node) => {
         if (!node) return;
+
         if (node.nodeType === Node.TEXT_NODE) {
-            if (node.nodeValue) parts.push(node.nodeValue);
+            if (node.nodeValue) {
+                parts.push(node.nodeValue);
+            }
             return;
         }
-        if (node.nodeType !== Node.ELEMENT_NODE) return;
-        if (node !== root && shouldSkipElement(node)) return;
+
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+            return;
+        }
+
+        if (node !== root && shouldSkipElement(node)) {
+            return;
+        }
 
         if (node.tagName === "BR") {
             parts.push("\n");
             return;
         }
 
-        const isCell = node.tagName === "TD" || node.tagName === "TH";
-        const isBlock = node !== root && BLOCK_TAGS.has(node.tagName);
+        const isCell =
+            node.tagName === "TD" ||
+            node.tagName === "TH";
+
+        const isBlock =
+            node !== root &&
+            BLOCK_TAGS.has(node.tagName);
+
         if (isBlock) parts.push("\n");
 
-        // Traverse shadowRoot if present (custom web components like Gemini)
         if (node.shadowRoot) {
             for (const child of node.shadowRoot.childNodes) {
                 walk(child);
             }
         }
+
         for (const child of node.childNodes) {
             walk(child);
         }
@@ -739,22 +192,32 @@ function readCleanDOMText(root, extraSkipSelectors = []) {
     };
 
     walk(root);
+
     let text = cleanText(parts.join(""));
 
-    // Fallback to live innerText / textContent if walker returned empty
     if (!text) {
         text = cleanText(root.innerText || root.textContent || "");
     }
+
     return text;
 }
 
 function filterTopLevelElements(nodeList) {
     const arr = Array.from(nodeList);
-    return arr.filter(el => !arr.some(other => other !== el && other.contains(el)));
+
+    return arr.filter(el =>
+        !arr.some(other =>
+            other !== el && other.contains(el)
+        )
+    );
 }
 
+// =========================================================
+// STREAMING DETECTION
+// =========================================================
+
 function isActivelyStreaming() {
-    const platform = getPlatform();
+
     const stopSelectors = [
         'button[data-testid="stop-button"]',
         'button[aria-label*="Stop streaming" i]',
@@ -762,222 +225,740 @@ function isActivelyStreaming() {
         'button[aria-label*="Stop response" i]',
         '[data-is-streaming="true"]',
         '.result-streaming',
+        'button[data-testid*="stop"]',
+
+        // Additional streaming indicators
+        'button[aria-label*="Stop" i]',
+        'button[title*="Stop" i]',
+        '[data-testid*="stop" i]',
+        '[aria-label*="Cancel response" i]'
     ];
-    if (platform === "Gemini") {
-        stopSelectors.push('mat-icon[fonticon="stop"]', 'button[aria-label="Stop"]');
+
+    if (getPlatform() === "Gemini") {
+        stopSelectors.push(
+            'mat-icon[fonticon="stop"]',
+            'button[aria-label="Stop"]',
+            'button[aria-label*="Stop response" i]'
+        );
     }
-    for (const sel of stopSelectors) {
+
+    for (const selector of stopSelectors) {
         try {
-            const els = document.querySelectorAll(sel);
-            for (const el of els) {
-                if (isElementVisible(el)) return true;
+            const elements = document.querySelectorAll(selector);
+
+            for (const element of elements) {
+                if (isElementVisible(element)) {
+                    return true;
+                }
             }
-        } catch (_) { }
+        } catch (_) {}
     }
+
     return false;
 }
 
 // =========================================================
-// MODULAR PLATFORM EXTRACTORS
+// PLATFORM EXTRACTORS
 // =========================================================
+
 const PLATFORM_EXTRACTORS = {
+
+    // =====================================================
+    // CHATGPT EXTRACTOR - EXISTING CODE
+    // =====================================================
+
     ChatGPT: {
+
         getLatestResponse() {
-            const assistantSelectors = [
+
+            const main = document.querySelector("main") || document.body;
+
+            const selectors = [
                 '[data-message-author-role="assistant"]',
                 '[data-message-role="assistant"]',
-                '[data-turn="assistant"]',
-                '[data-testid^="conversation-turn-"] [data-message-author-role="assistant"]',
+                '[data-role="assistant"]',
+                '[data-message-author="assistant"]',
+                'article[data-turn="assistant"]',
+                'section[data-turn="assistant"]',
                 '[data-testid^="conversation-turn-"] .agent-turn',
-                'main .agent-turn',
-                'main [class*="assistant-message"]'
+                '.agent-turn',
+
+                '[data-conversation-role="assistant"]',
+                '[data-content-search-unit-key$=":assistant"]',
+                '[data-chatgpt-search-unit-key$=":assistant"]',
+                '[data-markdown-text-style="assistant-message"]',
+
+                '[data-turn-key]',
+                '[data-thread-find-target="conversation"]'
             ];
 
+            const candidates = new Set();
+
+            for (const selector of selectors) {
+
+                try {
+
+                    main.querySelectorAll(selector).forEach(element => {
+
+                        if (
+                            element.matches(
+                                '[data-turn-key], ' +
+                                '[data-thread-find-target="conversation"]'
+                            )
+                        ) {
+                            const assistantUnits = element.querySelectorAll(
+                                '[data-content-search-unit-key$=":assistant"], ' +
+                                '[data-chatgpt-search-unit-key$=":assistant"], ' +
+                                '[data-message-author-role="assistant"], ' +
+                                '[data-conversation-role="assistant"]'
+                            );
+
+                            assistantUnits.forEach(unit => candidates.add(unit));
+
+                        } else {
+                            candidates.add(element);
+                        }
+
+                    });
+
+                } catch (_) {}
+            }
+
+            const headings = main.querySelectorAll(
+                'h4[data-conversation-role], h4.sr-only, h5.sr-only'
+            );
+
+            headings.forEach(heading => {
+
+                const label = cleanText(
+                    heading.getAttribute("data-conversation-role") ||
+                    heading.innerText ||
+                    heading.textContent
+                ).toLowerCase();
+
+                if (
+                    !label.includes("chatgpt said") &&
+                    !label.includes("assistant")
+                ) {
+                    return;
+                }
+
+                let sibling = heading.nextElementSibling;
+
+                for (let i = 0; sibling && i < 4; i++) {
+
+                    if (
+                        sibling.matches(
+                            '[data-content-search-unit-key$=":assistant"], ' +
+                            '[data-chatgpt-search-unit-key$=":assistant"], ' +
+                            '[data-markdown-text-style="assistant-message"]'
+                        )
+                    ) {
+                        candidates.add(sibling);
+                        break;
+                    }
+
+                    const nested = sibling.querySelector(
+                        '[data-content-search-unit-key$=":assistant"], ' +
+                        '[data-chatgpt-search-unit-key$=":assistant"], ' +
+                        '[data-markdown-text-style="assistant-message"], ' +
+                        '.markdown'
+                    );
+
+                    if (nested) {
+                        candidates.add(nested);
+                        break;
+                    }
+
+                    sibling = sibling.nextElementSibling;
+                }
+
+            });
+
             const contentSelectors = [
+                '[data-markdown-text-style="assistant-message"]',
                 '.markdown',
                 '.prose',
                 '[class*="markdown"]',
                 '[data-message-content]'
             ];
 
-            const clean = (element) => {
-                if (!element) return "";
-
-                // Never capture user prompts or composer content
-                if (element.closest(
-                    '[data-message-author-role="user"], [data-message-role="user"], form, nav, aside'
-                )) return "";
-
-                const blocks = filterTopLevelElements(
-                    element.querySelectorAll(contentSelectors.join(","))
-                );
-
-                if (blocks.length) {
-                    const text = blocks
-                        .map(block => readCleanDOMText(block))
-                        .filter(Boolean)
-                        .join("\n\n");
-
-                    if (text.length > 20) return cleanText(text);
-                }
-
-                const text = readCleanDOMText(element);
-                return text.length > 20 ? cleanText(text) : "";
-            };
-
-            // 1. Find explicitly marked assistant messages
-            const candidates = new Set();
-
-            assistantSelectors.forEach(selector => {
-                document.querySelectorAll(selector).forEach(element => {
-                    candidates.add(element);
-                });
-            });
-
-            const assistantMessages = [...candidates];
-
-            for (let i = assistantMessages.length - 1; i >= 0; i--) {
-                const answer = clean(assistantMessages[i]);
-                if (answer) return answer;
-            }
-
-            // 2. Fallback: find the latest markdown block not inside a user message
-            const main = document.querySelector("main") || document.body;
-
-            const markdownBlocks = main.querySelectorAll(
-                '.markdown, .prose, [class*="markdown"], [data-message-content]'
-            );
-
-            for (let i = markdownBlocks.length - 1; i >= 0; i--) {
-                const block = markdownBlocks[i];
-
-                if (block.closest(
-                    '[data-message-author-role="user"], [data-message-role="user"], form, nav, aside'
-                )) continue;
-
-                const answer = cleanText(readCleanDOMText(block));
-
-                if (answer.length > 20) return answer;
-            }
-
-            // 3. Last fallback: inspect the latest conversation turn
-            const turns = main.querySelectorAll(
-                '[data-testid^="conversation-turn-"]'
-            );
-
-            for (let i = turns.length - 1; i >= 0; i--) {
-                const turn = turns[i];
-
-                const userTurn = turn.querySelector(
-                    '[data-message-author-role="user"], [data-message-role="user"]'
-                );
-
-                if (userTurn) continue;
-
-                const assistant = turn.querySelector(
-                    '[data-message-author-role="assistant"], [data-message-role="assistant"], .agent-turn'
-                );
-
-                if (!assistant) continue;
-
-                const answer = clean(assistant);
-                if (answer) return answer;
-            }
-
-            return "";
-        },
-        getLatestPrompt() {
-            const sels = [
+            const excludedSelectors = [
+                'form',
+                'nav',
+                'aside',
                 '[data-message-author-role="user"]',
                 '[data-message-role="user"]',
-                '[data-turn="user"]'
+                '[data-content-search-unit-key$=":user"]',
+                '[data-chatgpt-search-unit-key$=":user"]',
+                '[data-user-message-bubble="true"]'
             ];
-            for (const sel of sels) {
-                const els = document.querySelectorAll(sel);
-                if (els.length) {
-                    const txt = readCleanDOMText(els[els.length - 1]);
-                    if (txt) return txt;
+
+            function extract(element) {
+
+                if (!element || !isElementVisible(element)) {
+                    return "";
+                }
+
+                if (
+                    element.closest(excludedSelectors.join(","))
+                ) {
+                    return "";
+                }
+
+                const content = element.querySelectorAll(
+                    contentSelectors.join(",")
+                );
+
+                const blocks = filterTopLevelElements(content);
+
+                if (blocks.length) {
+
+                    const text = cleanText(
+                        blocks
+                            .map(block => readCleanDOMText(block))
+                            .filter(Boolean)
+                            .join("\n\n")
+                    );
+
+                    if (text.length > 10) {
+                        return text;
+                    }
+                }
+
+                const text = cleanText(
+                    readCleanDOMText(element)
+                );
+
+                return text.length > 10 ? text : "";
+            }
+
+            const ordered = [...candidates].sort((a, b) => {
+
+                const position = a.compareDocumentPosition(b);
+
+                return position & Node.DOCUMENT_POSITION_FOLLOWING
+                    ? -1
+                    : 1;
+            });
+
+            for (let i = ordered.length - 1; i >= 0; i--) {
+
+                const answer = extract(ordered[i]);
+
+                if (answer) {
+                    return answer;
                 }
             }
+
+            const newUnits = main.querySelectorAll(
+                '[data-content-search-unit-key$=":assistant"], ' +
+                '[data-chatgpt-search-unit-key$=":assistant"], ' +
+                '[data-markdown-text-style="assistant-message"]'
+            );
+
+            for (let i = newUnits.length - 1; i >= 0; i--) {
+
+                const answer = extract(newUnits[i]);
+
+                if (answer) {
+                    return answer;
+                }
+            }
+
+            for (let i = headings.length - 1; i >= 0; i--) {
+
+                const heading = headings[i];
+
+                const label = cleanText(
+                    heading.getAttribute("data-conversation-role") ||
+                    heading.innerText ||
+                    heading.textContent
+                ).toLowerCase();
+
+                if (
+                    !label.includes("chatgpt said") &&
+                    !label.includes("assistant")
+                ) {
+                    continue;
+                }
+
+                let sibling = heading.nextElementSibling;
+
+                for (let j = 0; sibling && j < 4; j++) {
+
+                    const answer = extract(sibling);
+
+                    if (answer) {
+                        return answer;
+                    }
+
+                    sibling = sibling.nextElementSibling;
+                }
+            }
+
             return "";
         },
+
+        getLatestPrompt() {
+
+            const main = document.querySelector("main") || document.body;
+
+            const selectors = [
+                '[data-message-author-role="user"]',
+                '[data-message-role="user"]',
+                '[data-role="user"]',
+                '[data-message-author="user"]',
+                '[data-user-message-bubble="true"]',
+                '[data-content-search-unit-key$=":user"]',
+                '[data-chatgpt-search-unit-key$=":user"]'
+            ];
+
+            const candidates = new Set();
+
+            selectors.forEach(selector => {
+
+                try {
+
+                    main.querySelectorAll(selector).forEach(element => {
+                        candidates.add(element);
+                    });
+
+                } catch (_) {}
+
+            });
+
+            const ordered = [...candidates].sort((a, b) => {
+
+                const position = a.compareDocumentPosition(b);
+
+                return position & Node.DOCUMENT_POSITION_FOLLOWING
+                    ? -1
+                    : 1;
+            });
+
+            for (let i = ordered.length - 1; i >= 0; i--) {
+
+                const text = cleanText(
+                    readCleanDOMText(ordered[i])
+                );
+
+                if (text.length > 0) {
+                    return text;
+                }
+            }
+
+            return "";
+        },
+
         hasMessages() {
-            return Boolean(document.querySelector(
-                [
-                    '[data-message-author-role="assistant"]',
-                    '[data-message-author-role="user"]',
-                    '[data-message-role="assistant"]',
-                    '[data-message-role="user"]',
-                    '[data-testid^="conversation-turn-"]',
-                    'main .agent-turn',
-                    'main .markdown'
-                ].join(",")
-            ));
+
+            const main = document.querySelector("main") || document.body;
+
+            return Boolean(
+                main.querySelector(
+                    [
+                        '[data-message-author-role]',
+                        '[data-message-role]',
+                        '[data-turn-key]',
+                        '[data-content-search-unit-key]',
+                        '[data-chatgpt-search-unit-key]',
+                        '[data-user-message-bubble="true"]',
+                        '[data-conversation-role]',
+                        'h4.sr-only',
+                        'h5.sr-only',
+                        '[data-testid^="conversation-turn-"]'
+                    ].join(",")
+                )
+            );
         }
     },
 
+    // =====================================================
+    // GEMINI EXTRACTOR - EXISTING CODE
+    // =====================================================
+
     Gemini: {
+
         getLatestResponse() {
+
             const skip = [
                 'mat-icon',
                 '.response-container-footer',
                 '.model-thoughts',
                 'model-thoughts',
-                '[data-test-id="thoughts-content"]',
+                '[data-test-id="thoughts-content"]'
             ];
-            const containers = document.querySelectorAll('model-response, response-container, [data-response-index]');
+
+            const containers = document.querySelectorAll(
+                'model-response, response-container, [data-response-index]'
+            );
+
             for (let i = containers.length - 1; i >= 0; i--) {
-                const last = containers[i];
-                const bodyEls = filterTopLevelElements(
-                    last.querySelectorAll('message-content.model-response-text, .model-response-text, .markdown-main-panel')
+
+                const container = containers[i];
+
+                const bodyElements = filterTopLevelElements(
+                    container.querySelectorAll(
+                        'message-content.model-response-text, ' +
+                        '.model-response-text, ' +
+                        '.markdown-main-panel'
+                    )
                 );
-                if (bodyEls.length) {
+
+                if (bodyElements.length) {
+
                     const combined = cleanText(
-                        bodyEls
-                            .map(b => readCleanDOMText(b, skip))
+                        bodyElements
+                            .map(element =>
+                                readCleanDOMText(element, skip)
+                            )
                             .filter(Boolean)
                             .join("\n\n")
                     );
-                    if (combined.length > 20) return combined;
+
+                    if (combined.length > 10) {
+                        return combined;
+                    }
                 }
-                const txt = readCleanDOMText(last, skip);
-                if (txt.length > 20) return txt;
+
+                const text = readCleanDOMText(container, skip);
+
+                if (text.length > 10) {
+                    return text;
+                }
             }
+
             const directSelectors = [
                 'message-content.model-response-text',
                 '.model-response-text',
                 '.markdown-main-panel',
                 '.response-content',
                 '[id*="model-response"]',
-                '[class*="model-response"]',
+                '[class*="model-response"]'
             ];
-            for (const sel of directSelectors) {
-                const els = document.querySelectorAll(sel);
-                for (let i = els.length - 1; i >= 0; i--) {
-                    const txt = readCleanDOMText(els[i], skip);
-                    if (txt.length > 20) return txt;
+
+            for (const selector of directSelectors) {
+
+                const elements = document.querySelectorAll(selector);
+
+                for (let i = elements.length - 1; i >= 0; i--) {
+
+                    const text = readCleanDOMText(
+                        elements[i],
+                        skip
+                    );
+
+                    if (text.length > 10) {
+                        return text;
+                    }
                 }
             }
+
             return "";
         },
+
         getLatestPrompt() {
-            const sels = ['user-query', '.query-text', '[data-testid*="user"]', '[class*="user-query"]'];
-            for (const sel of sels) {
-                const els = document.querySelectorAll(sel);
-                if (els.length) {
-                    const txt = readCleanDOMText(els[els.length - 1]);
-                    if (txt) return txt;
+
+            const selectors = [
+                'user-query',
+                '.query-text',
+                '[data-testid*="user"]',
+                '[class*="user-query"]'
+            ];
+
+            for (const selector of selectors) {
+
+                const elements = document.querySelectorAll(selector);
+
+                if (elements.length) {
+
+                    const text = readCleanDOMText(
+                        elements[elements.length - 1]
+                    );
+
+                    if (text) return text;
                 }
             }
+
             return "";
         },
+
         hasMessages() {
-            return Boolean(document.querySelector('model-response, message-content, user-query, response-container'));
+
+            return Boolean(
+                document.querySelector(
+                    'model-response, message-content, user-query, response-container'
+                )
+            );
+        }
+    },
+
+    // =====================================================
+    // CLAUDE EXTRACTOR
+    // =====================================================
+
+    Claude: {
+
+        getLatestResponse() {
+
+            const main = document.querySelector("main") || document.body;
+
+            const selectors = [
+                '[data-testid="chat-message"]',
+                '[data-testid*="assistant-message"]',
+                '[data-testid*="message"]',
+                '.font-claude-message',
+                '[class*="font-claude-message"]',
+                '[class*="assistant-message"]',
+                '[class*="response-content"]',
+                '.markdown',
+                '.prose'
+            ];
+
+            const excludedSelectors = [
+                '[data-testid*="user"]',
+                '[data-testid*="human"]',
+                '.font-user-message',
+                '[class*="user-message"]',
+                '[class*="human-message"]'
+            ];
+
+            const candidates = new Set();
+
+            selectors.forEach(selector => {
+
+                try {
+
+                    main.querySelectorAll(selector).forEach(element => {
+
+                        if (
+                            !element.closest(excludedSelectors.join(","))
+                        ) {
+                            candidates.add(element);
+                        }
+
+                    });
+
+                } catch (_) {}
+
+            });
+
+            const ordered = [...candidates].sort((a, b) => {
+
+                const position = a.compareDocumentPosition(b);
+
+                return position & Node.DOCUMENT_POSITION_FOLLOWING
+                    ? -1
+                    : 1;
+            });
+
+            for (let i = ordered.length - 1; i >= 0; i--) {
+
+                const element = ordered[i];
+
+                if (!isElementVisible(element)) continue;
+
+                const text = cleanText(
+                    readCleanDOMText(element)
+                );
+
+                if (text.length > 10) {
+                    return text;
+                }
+            }
+
+            return "";
+        },
+
+        getLatestPrompt() {
+
+            const main = document.querySelector("main") || document.body;
+
+            const selectors = [
+                '[data-testid*="user-message"]',
+                '[data-testid*="human-message"]',
+                '.font-user-message',
+                '[class*="user-message"]',
+                '[class*="human-message"]'
+            ];
+
+            for (const selector of selectors) {
+
+                const elements = main.querySelectorAll(selector);
+
+                for (let i = elements.length - 1; i >= 0; i--) {
+
+                    const text = cleanText(
+                        readCleanDOMText(elements[i])
+                    );
+
+                    if (text.length > 0) {
+                        return text;
+                    }
+                }
+            }
+
+            return "";
+        },
+
+        hasMessages() {
+
+            const main = document.querySelector("main") || document.body;
+
+            return Boolean(
+                main.querySelector(
+                    '[data-testid="chat-message"], ' +
+                    '.font-claude-message, ' +
+                    '[class*="user-message"], ' +
+                    '[class*="assistant-message"]'
+                )
+            );
+        }
+    },
+
+    // =====================================================
+    // GROK EXTRACTOR
+    // =====================================================
+
+    Grok: {
+
+        getLatestResponse() {
+
+            const main = document.querySelector("main") || document.body;
+
+            const selectors = [
+                '[data-testid="assistant-message"]',
+                '[data-testid="message"]',
+                '[data-testid*="response"]',
+                '[data-testid*="message"]',
+                '[class*="response-content"]',
+                '[class*="message-bubble"]',
+                '[class*="assistant-message"]',
+                '[class*="markdown"]',
+                '.prose',
+                'main article'
+            ];
+
+            const excludedSelectors = [
+                '[data-testid*="user"]',
+                '[data-testid*="human"]',
+                '[class*="user-message"]',
+                '[class*="human-message"]',
+                '[class*="user-bubble"]'
+            ];
+
+            const candidates = new Set();
+
+            selectors.forEach(selector => {
+
+                try {
+
+                    main.querySelectorAll(selector).forEach(element => {
+
+                        if (
+                            !element.closest(excludedSelectors.join(","))
+                        ) {
+                            candidates.add(element);
+                        }
+
+                    });
+
+                } catch (_) {}
+
+            });
+
+            const ordered = [...candidates].sort((a, b) => {
+
+                const position = a.compareDocumentPosition(b);
+
+                return position & Node.DOCUMENT_POSITION_FOLLOWING
+                    ? -1
+                    : 1;
+            });
+
+            for (let i = ordered.length - 1; i >= 0; i--) {
+
+                const element = ordered[i];
+
+                if (!isElementVisible(element)) continue;
+
+                const text = cleanText(
+                    readCleanDOMText(element)
+                );
+
+                if (text.length > 10) {
+                    return text;
+                }
+            }
+
+            return "";
+        },
+
+        getLatestPrompt() {
+
+            const main = document.querySelector("main") || document.body;
+
+            const selectors = [
+                '[data-testid*="user-message"]',
+                '[data-testid*="human-message"]',
+                '[class*="user-message"]',
+                '[class*="human-message"]',
+                '[class*="user-bubble"]'
+            ];
+
+            for (const selector of selectors) {
+
+                const elements = main.querySelectorAll(selector);
+
+                for (let i = elements.length - 1; i >= 0; i--) {
+
+                    const text = cleanText(
+                        readCleanDOMText(elements[i])
+                    );
+
+                    if (text.length > 0) {
+                        return text;
+                    }
+                }
+            }
+
+            return "";
+        },
+
+        hasMessages() {
+
+            const main = document.querySelector("main") || document.body;
+
+            return Boolean(
+                main.querySelector(
+                    '[data-testid*="message"], ' +
+                    '[data-testid*="response"], ' +
+                    '[class*="message-bubble"], ' +
+                    '[class*="assistant-message"], ' +
+                    '[class*="response-content"]'
+                )
+            );
         }
     }
+
 };
 
+// =========================================================
+// GENERIC EXTRACTOR
+// =========================================================
+
 function getGenericResponse() {
+
+    const platform = getPlatform();
+
+    // Claude and Grok use their dedicated extractors.
+    // Prevent generic extraction from capturing user messages.
+
+    if (platform === "Claude" || platform === "Grok") {
+        return "";
+    }
+
     const selectors = [
         '.font-claude-message',
         '[data-content="ai-message"]',
@@ -988,97 +969,163 @@ function getGenericResponse() {
         '[class*="assistant"]',
         '[class*="response"]'
     ];
-    for (const sel of selectors) {
-        const els = document.querySelectorAll(sel);
-        for (let i = els.length - 1; i >= 0; i--) {
-            const txt = readCleanDOMText(els[i]);
-            if (txt.length > 20) return txt;
+
+    for (const selector of selectors) {
+
+        const elements = document.querySelectorAll(selector);
+
+        for (let i = elements.length - 1; i >= 0; i--) {
+
+            const text = readCleanDOMText(elements[i]);
+
+            if (text.length > 10) {
+                return text;
+            }
         }
     }
+
     return "";
 }
 
 function getLatestResponse() {
+
     const platform = getPlatform();
+
     const extractor = PLATFORM_EXTRACTORS[platform];
+
     if (extractor) {
-        const txt = extractor.getLatestResponse();
-        if (txt) return txt;
+
+        const text = extractor.getLatestResponse();
+
+        if (text) return text;
     }
+
     return getGenericResponse();
 }
 
 function getLatestUserPrompt() {
+
     const platform = getPlatform();
+
     const extractor = PLATFORM_EXTRACTORS[platform];
+
     if (extractor) {
-        const p = extractor.getLatestPrompt();
-        if (p) return p;
+
+        const prompt = extractor.getLatestPrompt();
+
+        if (prompt) return prompt;
     }
+
     const selectors = [
         '[data-message-author-role="user"]',
         '[data-testid*="user"]',
         '[class*="user-message"]',
         '[class*="human-message"]'
     ];
-    for (const sel of selectors) {
-        const els = document.querySelectorAll(sel);
-        if (els.length > 0) {
-            const txt = readCleanDOMText(els[els.length - 1]);
-            if (txt) return txt;
+
+    for (const selector of selectors) {
+
+        const elements = document.querySelectorAll(selector);
+
+        if (elements.length) {
+
+            const text = readCleanDOMText(
+                elements[elements.length - 1]
+            );
+
+            if (text) return text;
         }
     }
+
     return "";
 }
 
 function domHasAnyMessages() {
+
     const platform = getPlatform();
+
     const extractor = PLATFORM_EXTRACTORS[platform];
-    if (extractor) return extractor.hasMessages();
-    const probes = [
-        '[data-message-author-role="user"]',
-        '[data-message-author-role="assistant"]',
-        'model-response',
-        'message-content'
-    ];
-    for (const sel of probes) {
-        if (document.querySelector(sel)) return true;
+
+    if (extractor) {
+        return extractor.hasMessages();
     }
-    return false;
+
+    return Boolean(
+        document.querySelector(
+            '[data-message-author-role="user"], ' +
+            '[data-message-author-role="assistant"], ' +
+            'model-response, message-content'
+        )
+    );
 }
 
 // =========================================================
-// SEND HELPERS
+// STORAGE AND SIDE PANEL COMMUNICATION
 // =========================================================
+
 async function storeResponse(answer) {
+
     try {
+
         await chrome.storage.local.set({
+
             latestAnswer: answer,
+
             platform: getPlatform(),
+
             sourceWebsite: location.hostname,
+
             sourceURL: location.href,
+
             detectedAt: new Date().toISOString()
+
         });
-    } catch (_) { }
+
+    } catch (error) {
+
+        console.warn("[RAG] Storage error:", error);
+    }
 }
 
 async function notifySidePanel(answer) {
+
     const payload = {
+
         answer: answer,
+
         platform: getPlatform(),
+
         website: location.hostname,
-        url: location.href
+
+        url: location.href,
+
+        detectedAt: new Date().toISOString()
+
     };
+
     try {
-        await chrome.runtime.sendMessage({ type: "NEW_AI_RESPONSE", ...payload });
-    } catch (_) { }
+
+        await chrome.runtime.sendMessage({
+            type: "NEW_AI_RESPONSE",
+            ...payload
+        });
+
+    } catch (_) {}
+
     try {
-        await chrome.runtime.sendMessage({ type: "AI_RESPONSE_DETECTED", ...payload });
-    } catch (_) { }
+
+        await chrome.runtime.sendMessage({
+            type: "AI_RESPONSE_DETECTED",
+            ...payload
+        });
+
+    } catch (_) {}
 }
 
 async function notifyUIReset() {
+
     try {
+
         await chrome.storage.local.remove([
             "latestAnswer",
             "latestResult",
@@ -1087,193 +1134,424 @@ async function notifyUIReset() {
             "sourceURL",
             "detectedAt"
         ]);
-    } catch (_) { }
+
+    } catch (_) {}
 
     try {
+
         await chrome.runtime.sendMessage({
+
             type: "UI_RESET",
+
             answer: "",
+
             platform: "Waiting...",
+
             website: "",
+
             url: ""
+
         });
-    } catch (_) { }
+
+    } catch (_) {}
 }
 
 // =========================================================
-// DETECTION ENGINE
+// RESPONSE DETECTION ENGINE
 // =========================================================
+
 async function tick(force = false) {
-    if (document.hidden) return;
 
     const currentUrl = location.href;
+
+    // Detect page navigation
+
     if (currentUrl !== lastUrl) {
+
         lastUrl = currentUrl;
+
         lastDetectedAnswer = "";
         lastUserPrompt = "";
+
+        candidateAnswer = "";
+        candidateSince = 0;
+        answerAtPromptStart = "";
+
         await notifyUIReset();
-        if (!domHasAnyMessages()) {
-            return;
-        }
+
+        domHadMessages = domHasAnyMessages();
     }
 
     const hasMessages = domHasAnyMessages();
+
     if (domHadMessages && !hasMessages) {
+
         lastDetectedAnswer = "";
         lastUserPrompt = "";
+
+        candidateAnswer = "";
+        candidateSince = 0;
+
         await notifyUIReset();
+
         domHadMessages = false;
+
         return;
     }
+
     domHadMessages = hasMessages;
 
+    // Detect latest user prompt
+
     const currentPrompt = getLatestUserPrompt();
-    if (currentPrompt && currentPrompt !== lastUserPrompt) {
+
+    if (
+        currentPrompt &&
+        currentPrompt !== lastUserPrompt
+    ) {
+
+        answerAtPromptStart = getLatestResponse();
+
         lastUserPrompt = currentPrompt;
+
         lastDetectedAnswer = "";
+
+        candidateAnswer = "";
+        candidateSince = 0;
+
         try {
+
             await chrome.runtime.sendMessage({
+
                 type: "UI_RESET",
+
                 answer: "",
+
                 platform: "Waiting...",
+
                 website: "",
+
                 url: ""
+
             });
-        } catch (_) { }
+
+        } catch (_) {}
+
+        return;
     }
 
-    if (!force && isActivelyStreaming()) {
-        if (!streamingSince) streamingSince = Date.now();
-        // Safety valve: if streaming indicator stays visible > 8s with a stable response, capture anyway
-        if (Date.now() - streamingSince < 8000) {
-            return;
-        }
-    } else {
-        streamingSince = 0;
+    // Do not capture while AI is generating.
+
+    if (isActivelyStreaming()) {
+
+        candidateAnswer = "";
+        candidateSince = 0;
+
+        return;
     }
 
     const answer = getLatestResponse();
+
     if (!answer) return;
+
+    if (answer.length < 10) return;
+
     if (answer === lastDetectedAnswer) return;
 
+    // Do not capture previous response after a new prompt.
+
+    if (
+        answerAtPromptStart &&
+        answer === answerAtPromptStart
+    ) {
+        return;
+    }
+
+    // Wait until answer becomes stable.
+
+    if (answer !== candidateAnswer) {
+
+        candidateAnswer = answer;
+
+        candidateSince = Date.now();
+
+        return;
+    }
+
+    const stableFor = Date.now() - candidateSince;
+
+    if (stableFor < STABILITY_DELAY) {
+        return;
+    }
+
+    // Check streaming one final time.
+
+    if (isActivelyStreaming()) {
+        return;
+    }
+
+    // Final capture
+
     lastDetectedAnswer = answer;
-    streamingSince = 0;
-    console.log("[RAG] Complete response captured (" + getPlatform() + "), length:", answer.length);
+
+    candidateAnswer = "";
+    candidateSince = 0;
+
+    answerAtPromptStart = "";
+
+    console.log(
+        "[RAG] Response captured:",
+        getPlatform(),
+        "Length:",
+        answer.length
+    );
 
     await storeResponse(answer);
+
     await notifySidePanel(answer);
 }
 
 // =========================================================
-// STREAMING-AWARE OBSERVER
+// STREAMING-AWARE MUTATION OBSERVER
 // =========================================================
-function scheduleStreamCheck(delayMs = 1200) {
-    if (streamEndTimer) clearTimeout(streamEndTimer);
+
+function scheduleStreamCheck(delayMs = 500) {
+
+    if (streamEndTimer) {
+        clearTimeout(streamEndTimer);
+    }
+
     streamEndTimer = setTimeout(() => {
+
         streamEndTimer = null;
-        if (isActivelyStreaming()) {
-            if (!streamingSince) streamingSince = Date.now();
-            if (Date.now() - streamingSince < 8000) {
-                scheduleStreamCheck(1500);
-                return;
-            }
-        }
-        tick(true);
+
+        tick(false);
+
     }, delayMs);
 }
 
 function startStreamObserver() {
+
     if (observer) return;
-    if (!document.body) { setTimeout(startStreamObserver, 500); return; }
+
+    if (!document.body) {
+
+        setTimeout(startStreamObserver, 500);
+
+        return;
+    }
 
     observer = new MutationObserver(() => {
-        const delay = isActivelyStreaming() ? 1800 : 1000;
-        scheduleStreamCheck(delay);
+
+        scheduleStreamCheck(500);
+
     });
 
     observer.observe(document.body, {
+
         childList: true,
+
         subtree: true,
+
         characterData: true
+
     });
+
 }
+
+// =========================================================
+// CLEANUP
+// =========================================================
 
 function cleanupObservers() {
-    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
-    if (streamEndTimer) { clearTimeout(streamEndTimer); streamEndTimer = null; }
-    if (observer) { observer.disconnect(); observer = null; }
+
+    if (tickTimer) {
+
+        clearInterval(tickTimer);
+
+        tickTimer = null;
+    }
+
+    if (streamEndTimer) {
+
+        clearTimeout(streamEndTimer);
+
+        streamEndTimer = null;
+    }
+
+    if (observer) {
+
+        observer.disconnect();
+
+        observer = null;
+    }
+
 }
 
+// =========================================================
+// START DETECTION
+// =========================================================
+
 function start() {
-    if (!document.body) { setTimeout(start, 500); return; }
-    tick(false);
-    if (!tickTimer) {
-        tickTimer = setInterval(() => tick(false), 10000);
+
+    if (!document.body) {
+
+        setTimeout(start, 500);
+
+        return;
     }
+
+    tick(false);
+
+    if (!tickTimer) {
+
+        tickTimer = setInterval(() => {
+
+            tick(false);
+
+        }, POLL_INTERVAL);
+    }
+
     startStreamObserver();
+
+    console.log(
+        "[RAG] Detection active on:",
+        getPlatform(),
+        location.href
+    );
 }
 
 if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start);
+
+    document.addEventListener(
+        "DOMContentLoaded",
+        start
+    );
+
 } else {
+
     start();
 }
 
+// =========================================================
+// TAB VISIBILITY AND FOCUS
+// =========================================================
+
 window.addEventListener("pagehide", cleanupObservers);
 
-document.addEventListener("visibilitychange", () => {
-    if (document.hidden) return;
-    const hasMessages = domHasAnyMessages();
-    if (domHadMessages && !hasMessages) {
-        lastDetectedAnswer = "";
-        lastUserPrompt = "";
-        notifyUIReset();
+window.addEventListener("pageshow", () => {
+
+    if (!observer) {
+        startStreamObserver();
     }
-    domHadMessages = hasMessages;
-    setTimeout(() => tick(true), 300);
+
+    setTimeout(() => tick(false), 300);
+
+});
+
+document.addEventListener("visibilitychange", () => {
+
+    if (!document.hidden) {
+
+        setTimeout(() => tick(false), 300);
+    }
+
 });
 
 window.addEventListener("focus", () => {
-    if (document.hidden) return;
-    setTimeout(() => tick(true), 300);
+
+    setTimeout(() => tick(false), 300);
+
 });
 
 // =========================================================
 // MESSAGES FROM SIDE PANEL / BACKGROUND
 // =========================================================
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!message || !message.type) return false;
 
-    if (message.type === "GET_LATEST_RESPONSE") {
-        const answer = getLatestResponse();
-        sendResponse({
-            success: Boolean(answer),
-            answer: answer,
-            platform: getPlatform(),
-            website: location.hostname,
-            url: location.href,
-            streaming: isActivelyStreaming()
-        });
-        return true;
+chrome.runtime.onMessage.addListener(
+    (message, sender, sendResponse) => {
+
+        if (!message || !message.type) {
+            return false;
+        }
+
+        // Get latest response
+
+        if (message.type === "GET_LATEST_RESPONSE") {
+
+            const answer = getLatestResponse();
+
+            sendResponse({
+
+                success: Boolean(answer),
+
+                answer: answer,
+
+                platform: getPlatform(),
+
+                website: location.hostname,
+
+                url: location.href,
+
+                streaming: isActivelyStreaming()
+
+            });
+
+            return true;
+        }
+
+        // Force detection
+
+        if (
+            message.type === "FORCE_DETECT_LATEST_RESPONSE"
+        ) {
+
+            lastDetectedAnswer = "";
+
+            candidateAnswer = "";
+            candidateSince = 0;
+
+            tick(true);
+
+            sendResponse({
+                success: true
+            });
+
+            return true;
+        }
+
+        // Reset detection state
+
+        if (
+            message.type === "RESET_DETECTION_STATE"
+        ) {
+
+            lastDetectedAnswer = "";
+
+            candidateAnswer = "";
+            candidateSince = 0;
+
+            if (message.softReset !== true) {
+                lastUserPrompt = "";
+                answerAtPromptStart = "";
+            }
+
+            if (streamEndTimer) {
+
+                clearTimeout(streamEndTimer);
+
+                streamEndTimer = null;
+            }
+
+            sendResponse({
+                success: true
+            });
+
+            return true;
+        }
+
+        return false;
     }
+);
 
-    if (message.type === "FORCE_DETECT_LATEST_RESPONSE") {
-        if (streamEndTimer) { clearTimeout(streamEndTimer); streamEndTimer = null; }
-        lastDetectedAnswer = "";
-        tick(true);
-        sendResponse({ success: true });
-        return true;
-    }
-
-    if (message.type === "RESET_DETECTION_STATE") {
-        lastDetectedAnswer = "";
-        lastUserPrompt = message.softReset === true ? lastUserPrompt : "";
-        if (streamEndTimer) { clearTimeout(streamEndTimer); streamEndTimer = null; }
-        sendResponse({ success: true });
-        return true;
-    }
-
-    return false;
-});
-
-console.log("[RAG] content script ready!");
+console.log("[RAG] Updated content script ready!");

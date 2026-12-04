@@ -57,6 +57,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
             "chat.openai.com",
             "gemini.google.com",
             "claude.ai",
+            "grok.com",
             "copilot.microsoft.com"
         ];
 
