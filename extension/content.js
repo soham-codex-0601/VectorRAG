@@ -17,6 +17,13 @@ const STABILITY_DELAY = 1200;
 const POLL_INTERVAL = 2000;
 
 // =========================================================
+// AUTOMATIC DETECTION TOGGLE
+// =========================================================
+
+let autoDetectionEnabled = true;
+
+
+// =========================================================
 // HELPERS
 // =========================================================
 
@@ -1162,6 +1169,9 @@ async function notifyUIReset() {
 
 async function tick(force = false) {
 
+    // Stop automatic DOM detection when toggle is OFF.
+    if (!autoDetectionEnabled) return;
+
     const currentUrl = location.href;
 
     // Detect page navigation
@@ -1317,6 +1327,8 @@ async function tick(force = false) {
 
 function scheduleStreamCheck(delayMs = 500) {
 
+    if (!autoDetectionEnabled) return;
+
     if (streamEndTimer) {
         clearTimeout(streamEndTimer);
     }
@@ -1325,6 +1337,8 @@ function scheduleStreamCheck(delayMs = 500) {
 
         streamEndTimer = null;
 
+        if (!autoDetectionEnabled) return;
+
         tick(false);
 
     }, delayMs);
@@ -1332,16 +1346,24 @@ function scheduleStreamCheck(delayMs = 500) {
 
 function startStreamObserver() {
 
+    if (!autoDetectionEnabled) return;
+
     if (observer) return;
 
     if (!document.body) {
 
-        setTimeout(startStreamObserver, 500);
+        setTimeout(() => {
+            if (autoDetectionEnabled) {
+                startStreamObserver();
+            }
+        }, 500);
 
         return;
     }
 
     observer = new MutationObserver(() => {
+
+        if (!autoDetectionEnabled) return;
 
         scheduleStreamCheck(500);
 
@@ -1389,14 +1411,65 @@ function cleanupObservers() {
 }
 
 // =========================================================
+// AUTOMATIC DETECTION CONTROL
+// =========================================================
+
+function setAutoDetection(enabled) {
+
+    autoDetectionEnabled = Boolean(enabled);
+
+    if (!autoDetectionEnabled) {
+
+        console.log("[RAG] Automatic detection disabled.");
+
+        cleanupObservers();
+
+        candidateAnswer = "";
+        candidateSince = 0;
+
+        // Preserve lastDetectedAnswer and stored response.
+        // Do not clear existing response data.
+
+        return;
+    }
+
+    console.log("[RAG] Automatic detection enabled.");
+
+    start();
+}
+
+// Listen for toggle changes saved in chrome.storage.
+// This also updates detection in other already-open AI tabs.
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+
+    if (
+        areaName === "local" &&
+        changes.autoDetectionEnabled
+    ) {
+
+        setAutoDetection(
+            changes.autoDetectionEnabled.newValue !== false
+        );
+    }
+
+});
+
+// =========================================================
 // START DETECTION
 // =========================================================
 
 function start() {
 
+    if (!autoDetectionEnabled) return;
+
     if (!document.body) {
 
-        setTimeout(start, 500);
+        setTimeout(() => {
+            if (autoDetectionEnabled) {
+                start();
+            }
+        }, 500);
 
         return;
     }
@@ -1406,6 +1479,8 @@ function start() {
     if (!tickTimer) {
 
         tickTimer = setInterval(() => {
+
+            if (!autoDetectionEnabled) return;
 
             tick(false);
 
@@ -1421,16 +1496,50 @@ function start() {
     );
 }
 
+// Load saved toggle setting before starting detection.
+
+async function initializeDetection() {
+
+    try {
+
+        const settings = await chrome.storage.local.get([
+            "autoDetectionEnabled"
+        ]);
+
+        autoDetectionEnabled =
+            settings.autoDetectionEnabled !== false;
+
+    } catch (error) {
+
+        console.error(
+            "[RAG] Could not load detection setting:",
+            error
+        );
+
+        autoDetectionEnabled = true;
+    }
+
+    if (autoDetectionEnabled) {
+
+        start();
+
+    } else {
+
+        console.log("[RAG] Automatic detection is OFF.");
+    }
+}
+
 if (document.readyState === "loading") {
 
     document.addEventListener(
         "DOMContentLoaded",
-        start
+        initializeDetection,
+        { once: true }
     );
 
 } else {
 
-    start();
+    initializeDetection();
 }
 
 // =========================================================
@@ -1441,26 +1550,50 @@ window.addEventListener("pagehide", cleanupObservers);
 
 window.addEventListener("pageshow", () => {
 
+    if (!autoDetectionEnabled) return;
+
     if (!observer) {
         startStreamObserver();
     }
 
-    setTimeout(() => tick(false), 300);
+    setTimeout(() => {
+
+        if (autoDetectionEnabled) {
+            tick(false);
+        }
+
+    }, 300);
 
 });
 
 document.addEventListener("visibilitychange", () => {
 
+    if (!autoDetectionEnabled) return;
+
     if (!document.hidden) {
 
-        setTimeout(() => tick(false), 300);
+        setTimeout(() => {
+
+            if (autoDetectionEnabled) {
+                tick(false);
+            }
+
+        }, 300);
     }
 
 });
 
 window.addEventListener("focus", () => {
 
-    setTimeout(() => tick(false), 300);
+    if (!autoDetectionEnabled) return;
+
+    setTimeout(() => {
+
+        if (autoDetectionEnabled) {
+            tick(false);
+        }
+
+    }, 300);
 
 });
 
@@ -1475,9 +1608,47 @@ chrome.runtime.onMessage.addListener(
             return false;
         }
 
-        // Get latest response
+        // Set automatic detection ON/OFF
+
+        if (message.type === "SET_AUTO_DETECTION") {
+
+            setAutoDetection(message.enabled);
+
+            sendResponse({
+                success: true,
+                enabled: autoDetectionEnabled
+            });
+
+            return true;
+        }
+
+        // Get latest response.
+        // Do not extract DOM text when automatic detection is OFF.
 
         if (message.type === "GET_LATEST_RESPONSE") {
+
+            if (!autoDetectionEnabled) {
+
+                sendResponse({
+
+                    success: false,
+
+                    answer: "",
+
+                    platform: getPlatform(),
+
+                    website: location.hostname,
+
+                    url: location.href,
+
+                    streaming: false,
+
+                    disabled: true
+
+                });
+
+                return true;
+            }
 
             const answer = getLatestResponse();
 
@@ -1500,11 +1671,22 @@ chrome.runtime.onMessage.addListener(
             return true;
         }
 
-        // Force detection
+        // Force detection.
+        // Do not force DOM extraction when toggle is OFF.
 
         if (
             message.type === "FORCE_DETECT_LATEST_RESPONSE"
         ) {
+
+            if (!autoDetectionEnabled) {
+
+                sendResponse({
+                    success: false,
+                    disabled: true
+                });
+
+                return true;
+            }
 
             lastDetectedAnswer = "";
 

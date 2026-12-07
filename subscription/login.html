@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>VectorRAG | Login</title>
+
+    <link rel="stylesheet" href="auth.css">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+</head>
+
+<body>
+
+    <div class="auth-container">
+
+        <!-- LEFT SECTION -->
+
+        <div class="auth-info">
+
+            <a href="index.html" class="brand">
+                <div class="brand-logo">V</div>
+
+                <div>
+                    <h2>Vector<span>RAG</span></h2>
+                    <p>AI Response Verification</p>
+                </div>
+            </a>
+
+            <div class="info-content">
+
+                <span class="info-tag">WELCOME BACK</span>
+
+                <h1>
+                    Your AI.<br>
+                    Your Trust.<br>
+                    <span>Your Control.</span>
+                </h1>
+
+                <p>
+                    Sign in to continue your intelligent
+                    AI response verification experience.
+                </p>
+
+                <div class="info-features">
+                    <div>✓ Verify AI-generated responses</div>
+                    <div>✓ Discover trusted sources</div>
+                    <div>✓ Track your subscription</div>
+                </div>
+
+            </div>
+
+            <p class="copyright">
+                © 2026 VectorRAG. All rights reserved.
+            </p>
+
+        </div>
+
+
+        <!-- RIGHT SECTION -->
+
+        <div class="auth-form-section">
+
+            <div class="auth-card">
+
+                <a href="index.html" class="back-link">
+                    ← Back to Subscription
+                </a>
+
+                <div class="form-heading">
+
+                    <div class="form-icon">✦</div>
+
+                    <h2>Welcome Back!</h2>
+
+                    <p>
+                        Enter your credentials to access your account.
+                    </p>
+
+                </div>
+
+
+                <!-- LOGIN FORM -->
+
+                <form id="loginForm">
+
+                    <div class="form-group">
+
+                        <label for="email">Email Address</label>
+
+                        <input
+                            type="email"
+                            id="email"
+                            placeholder="you@example.com"
+                            autocomplete="email"
+                            required
+                        >
+
+                    </div>
+
+
+                    <div class="form-group">
+
+                        <label for="password">Password</label>
+
+                        <div class="password-wrapper">
+
+                            <input
+                                type="password"
+                                id="password"
+                                placeholder="Enter your password"
+                                autocomplete="current-password"
+                                required
+                            >
+
+                            <button
+                                type="button"
+                                class="toggle-password"
+                                id="togglePassword"
+                            >
+                                Show
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="form-options">
+
+                        <label class="remember-label">
+                            <input type="checkbox" id="rememberMe">
+                            Remember me
+                        </label>
+
+                        <a href="#" id="forgotPassword">
+                            Forgot password?
+                        </a>
+
+                    </div>
+
+
+                    <p class="form-message" id="formMessage"></p>
+
+
+                    <button type="submit" class="auth-submit">
+                        Sign In <span>→</span>
+                    </button>
+
+                </form>
+
+
+                <div class="auth-divider">
+                    <span>NEW TO VECTORRAG?</span>
+                </div>
+
+
+                <a href="register.html" class="secondary-button">
+                    Create an Account
+                </a>
+
+
+                <p class="terms-text">
+                    By continuing, you agree to our
+                    <a href="#">Terms of Service</a> and
+                    <a href="#">Privacy Policy</a>.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+<script src="auth.js"></script>
+<script type="module" src="firebase-login.js"></script>
+
+</body>
+
+</html>

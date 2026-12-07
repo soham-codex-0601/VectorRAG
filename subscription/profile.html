@@ -1,0 +1,151 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VectorRAG | My Profile</title>
+    <link rel="stylesheet" href="auth.css">
+
+    <style>
+        body {
+            background: #0b0b0f;
+            color: #eee;
+        }
+
+        .profile-wrapper {
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 30px;
+        }
+
+        .profile-card {
+            width: 100%;
+            max-width: 550px;
+            padding: 40px;
+            background: #15151d;
+            border: 1px solid #303036;
+            border-radius: 22px;
+        }
+
+        .profile-card h1 {
+            margin-bottom: 30px;
+        }
+
+        .avatar-section {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .avatar-section img {
+            width: 110px;
+            height: 110px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 3px solid #a66bd1;
+        }
+
+        .profile-field {
+            margin: 20px 0;
+        }
+
+        .profile-field label {
+            display: block;
+            margin-bottom: 9px;
+            color: #aaa;
+            font-size: 13px;
+        }
+
+        .profile-field input {
+            width: 100%;
+            padding: 14px;
+            border-radius: 9px;
+            border: 1px solid #303036;
+            background: #101014;
+            color: white;
+        }
+
+        .profile-button {
+            width: 100%;
+            padding: 14px;
+            margin-top: 12px;
+            border: none;
+            border-radius: 9px;
+            background: linear-gradient(90deg, #7542aa, #9859c8);
+            color: white;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .secondary {
+            background: #292532;
+        }
+
+        #profileMessage {
+            margin-top: 15px;
+            font-size: 13px;
+            text-align: center;
+        }
+
+        .back-link {
+            color: #bd91e5;
+            text-decoration: none;
+            display: inline-block;
+            margin-bottom: 25px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="profile-wrapper">
+
+    <div class="profile-card">
+
+        <a href="index.html" class="back-link">← Back to Subscription</a>
+
+        <h1>My Profile</h1>
+
+        <div class="avatar-section">
+            <img id="profileImage"
+                 src="https://ui-avatars.com/api/?name=User&background=7542aa&color=fff"
+                 alt="Profile Picture">
+
+            <h3 id="displayName" style="margin-top:15px;">Loading...</h3>
+        </div>
+
+        <div class="profile-field">
+            <label>Full Name</label>
+            <input type="text" id="fullName">
+        </div>
+
+        <div class="profile-field">
+            <label>Email Address</label>
+            <input type="email" id="email" disabled>
+        </div>
+
+        <div class="profile-field">
+            <label>Subscription Plan</label>
+            <input type="text" id="currentPlan" value="Free Plan" disabled>
+        </div>
+
+        <button class="profile-button" id="saveProfile">
+            Save Changes
+        </button>
+
+        <button class="profile-button secondary" id="logoutBtn">
+            Sign Out
+        </button>
+
+        <p id="profileMessage"></p>
+
+    </div>
+
+</div>
+
+<script type="module" src="profile.js"></script>
+
+</body>
+</html>

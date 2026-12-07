@@ -1,0 +1,724 @@
+  <!DOCTYPE html>
+  <html lang="en">
+
+  <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+      <title>VectorRAG | Subscription Plans</title>
+
+      <meta name="description"
+          content="Choose your VectorRAG subscription plan and experience intelligent AI response verification.">
+
+      <link rel="stylesheet" href="style.css">
+
+      <link rel="preconnect" href="https://fonts.googleapis.com">
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+          rel="stylesheet">
+  </head>
+
+  <body>
+
+      <!-- ================================================= -->
+      <!-- MAIN CONTAINER -->
+      <!-- ================================================= -->
+
+      <div class="page-container">
+
+          <!-- ================================================= -->
+          <!-- NAVIGATION BAR -->
+          <!-- ================================================= -->
+
+          <header class="navbar">
+
+              <div class="brand">
+
+                  <div class="brand-logo">
+                      <span>✦</span>
+                  </div>
+
+                  <div class="brand-name">
+                      <h2>Vector<span>RAG</span></h2>
+                      <p>AI Response Verification</p>
+                  </div>
+
+              </div>
+
+
+              <nav class="nav-links">
+
+                  <a href="#plans" class="nav-link active">
+                      Pricing
+                  </a>
+
+                  <a href="#features" class="nav-link">
+                      Features
+                  </a>
+
+                  <a href="#about" class="nav-link">
+                      About
+                  </a>
+
+              </nav>
+
+
+              <!-- PROFILE BUTTON -->
+
+              <div class="profile-container">
+
+                  <button class="profile-button" id="profileBtn">
+
+                      <div class="profile-avatar" id="profileAvatar">
+                          G
+                      </div>
+
+                      <div class="profile-info">
+
+                          <span id="profileName">
+                              Guest User
+                          </span>
+
+                          <small id="currentPlan">
+                              Free Plan
+                          </small>
+
+                      </div>
+
+                      <span class="profile-arrow">
+                          ▾
+                      </span>
+
+                  </button>
+
+
+                  <!-- PROFILE DROPDOWN -->
+
+                  <div class="profile-dropdown" id="profileDropdown">
+
+                      <div class="dropdown-header">
+
+                          <div class="profile-avatar large" id="dropdownAvatar">
+                              G
+                          </div>
+
+                          <div>
+                              <h3 id="dropdownName">Guest User</h3>
+                              <p id="dropdownEmail">Not signed in</p>
+                          </div>
+
+                      </div>
+
+                      <div class="dropdown-divider"></div>
+
+                      <a href="login.html" class="dropdown-item">
+                          Sign In
+                      </a>
+
+                      <a href="register.html" class="dropdown-item">
+                          Create Account
+                      </a>
+
+                      <a href="profile.html" class="dropdown-item">
+                          My Profile
+                      </a>
+
+                      <div class="dropdown-divider"></div>
+
+                      <button class="dropdown-item logout-button" id="logoutBtn">
+                          Sign Out
+                      </button>
+
+                  </div>
+
+              </div>
+
+          </header>
+
+
+          <!-- ================================================= -->
+          <!-- HERO SECTION -->
+          <!-- ================================================= -->
+
+          <main>
+
+              <section class="hero-section" id="plans">
+
+                  <div class="hero-badge">
+
+                      <span class="status-dot"></span>
+
+                      INTELLIGENT AI VERIFICATION
+
+                  </div>
+
+
+                  <h1>
+                      Choose Your
+                      <span>Intelligence Level.</span>
+                  </h1>
+
+
+                  <p class="hero-description">
+
+                      Unlock the power of VectorRAG.
+                      Verify AI-generated responses, discover trusted sources
+                      and experience smarter AI interactions.
+
+                  </p>
+
+
+                  <div class="billing-label">
+
+                      <span>Simple plans. Powerful verification.</span>
+
+                  </div>
+
+              </section>
+
+
+              <!-- ================================================= -->
+              <!-- SUBSCRIPTION CARDS -->
+              <!-- ================================================= -->
+
+              <section class="pricing-section">
+
+                  <div class="pricing-grid">
+
+
+                      <!-- ========================================= -->
+                      <!-- FREE PLAN -->
+                      <!-- ========================================= -->
+
+                      <article class="pricing-card free-card">
+
+                          <div class="card-top">
+
+                              <div class="plan-icon">
+                                  ◇
+                              </div>
+
+                              <span class="plan-label">
+                                  STARTER
+                              </span>
+
+                          </div>
+
+
+                          <h2 class="plan-name">
+                              Free
+                          </h2>
+
+
+                          <p class="plan-description">
+
+                              Explore AI response verification
+                              with essential features.
+
+                          </p>
+
+
+                          <div class="plan-price">
+
+                              <span class="currency">₹</span>
+
+                              <span class="amount">0</span>
+
+                              <span class="period">/ month</span>
+
+                          </div>
+
+
+                          <div class="card-divider"></div>
+
+
+                          <h4 class="feature-heading">
+                              WHAT'S INCLUDED
+                          </h4>
+
+
+                          <ul class="feature-list">
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Manual text entry
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Hallucination score
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  1 website support
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Up to 5 responses
+                              </li>
+
+                              <li class="excluded">
+                                  <span class="cross">×</span>
+                                  Automatic detection
+                              </li>
+
+                              <li class="excluded">
+                                  <span class="cross">×</span>
+                                  Multiple sources
+                              </li>
+
+                          </ul>
+
+
+                            <button class="plan-button free-button" id="freePlanBtn">
+
+                             Free Plan
+                    
+
+                                <span></span>
+
+                            </button>
+
+
+                          <p class="card-footer">
+                              No payment required
+                          </p>
+
+                      </article>
+
+
+
+                      <!-- ========================================= -->
+                      <!-- PRO PLAN -->
+                      <!-- ========================================= -->
+
+                      <article class="pricing-card pro-card">
+
+                          <div class="popular-badge">
+                              MOST POPULAR
+                          </div>
+
+
+                          <div class="card-top">
+
+                              <div class="plan-icon">
+                                  ✧
+                              </div>
+
+                              <span class="plan-label">
+                                  ADVANCED
+                              </span>
+
+                          </div>
+
+
+                          <h2 class="plan-name">
+                              Pro
+                          </h2>
+
+
+                          <p class="plan-description">
+
+                              More control, more sources
+                              and smarter verification.
+
+                          </p>
+
+
+                          <div class="plan-price">
+
+                              <span class="currency">₹</span>
+
+                              <span class="amount">299</span>
+
+                              <span class="period">/ month</span>
+
+                          </div>
+
+
+                          <div class="card-divider"></div>
+
+
+                          <h4 class="feature-heading">
+                              EVERYTHING IN FREE, PLUS
+                          </h4>
+
+
+                          <ul class="feature-list">
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Manual verification
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Hallucination score
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Toggle-based detection
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  2 website support
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Top 3 trusted sources
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Up to 15 responses
+                              </li>
+
+                          </ul>
+
+
+                          <button class="plan-button pro-button"
+                              data-plan="Pro">
+
+                              Upgrade to Pro
+
+                              <span>→</span>
+
+                          </button>
+
+
+                          <p class="card-footer">
+                              Unlock advanced verification
+                          </p>
+
+                      </article>
+
+
+
+                      <!-- ========================================= -->
+                      <!-- PLUS PLAN -->
+                      <!-- ========================================= -->
+
+                      <article class="pricing-card plus-card">
+
+                          <div class="card-top">
+
+                              <div class="plan-icon">
+                                  ✦
+                              </div>
+
+                              <span class="plan-label">
+                                  PREMIUM
+                              </span>
+
+                          </div>
+
+
+                          <h2 class="plan-name">
+                              Plus
+                          </h2>
+
+
+                          <p class="plan-description">
+
+                              Complete AI verification
+                              without limitations.
+
+                          </p>
+
+
+                          <div class="plan-price">
+
+                              <span class="currency">₹</span>
+
+                              <span class="amount">999</span>
+
+                              <span class="period">/ month</span>
+
+                          </div>
+
+
+                          <div class="card-divider"></div>
+
+
+                          <h4 class="feature-heading">
+                              EVERYTHING IN PRO, PLUS
+                          </h4>
+
+
+                          <ul class="feature-list">
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Automatic detection
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Complete source access
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Multiple website support
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Unlimited responses
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Advanced verification
+                              </li>
+
+                              <li class="included">
+                                  <span class="check">✓</span>
+                                  Full VectorRAG experience
+                              </li>
+
+                          </ul>
+
+
+                          <button class="plan-button plus-button"
+                              data-plan="Plus">
+
+                              Get Plus
+
+                              <span>→</span>
+
+                          </button>
+
+
+                          <p class="card-footer">
+                              Experience everything
+                          </p>
+
+                      </article>
+
+
+                  </div>
+
+              </section>
+
+
+
+              <!-- ================================================= -->
+              <!-- FEATURE COMPARISON -->
+              <!-- ================================================= -->
+
+              <section class="comparison-section" id="features">
+
+                  <div class="section-heading">
+
+                      <span class="section-tag">
+                          PLAN COMPARISON
+                      </span>
+
+                      <h2>
+                          Find the right plan for you.
+                      </h2>
+
+                      <p>
+                          Compare the features available across
+                          all VectorRAG subscriptions.
+                      </p>
+
+                  </div>
+
+
+                  <div class="comparison-wrapper">
+
+                      <table class="comparison-table">
+
+                          <thead>
+
+                              <tr>
+
+                                  <th>Features</th>
+
+                                  <th>Free</th>
+
+                                  <th>Pro</th>
+
+                                  <th>Plus</th>
+
+                              </tr>
+
+                          </thead>
+
+
+                          <tbody>
+
+                              <tr>
+                                  <td>Manual text entry</td>
+                                  <td>✓</td>
+                                  <td>✓</td>
+                                  <td>✓</td>
+                              </tr>
+
+                              <tr>
+                                  <td>Hallucination score</td>
+                                  <td>✓</td>
+                                  <td>✓</td>
+                                  <td>✓</td>
+                              </tr>
+
+                              <tr>
+                                  <td>Automatic detection</td>
+                                  <td>×</td>
+                                  <td>Toggle-based</td>
+                                  <td>✓</td>
+                              </tr>
+
+                              <tr>
+                                  <td>Website support</td>
+                                  <td>1</td>
+                                  <td>2</td>
+                                  <td>Multiple</td>
+                              </tr>
+
+                              <tr>
+                                  <td>Trusted sources</td>
+                                  <td>—</td>
+                                  <td>Top 3</td>
+                                  <td>All</td>
+                              </tr>
+
+                              <tr>
+                                  <td>Response limit</td>
+                                  <td>5</td>
+                                  <td>15</td>
+                                  <td>Unlimited</td>
+                              </tr>
+
+                          </tbody>
+
+                      </table>
+
+                  </div>
+
+              </section>
+
+
+
+              <!-- ================================================= -->
+              <!-- ABOUT SECTION -->
+              <!-- ================================================= -->
+
+              <section class="about-section" id="about">
+
+                  <div class="about-content">
+
+                      <div class="about-icon">
+                          ✦
+                      </div>
+
+                      <div>
+
+                          <h2>
+                              Why VectorRAG?
+                          </h2>
+
+                          <p>
+
+                             VectorRAG is an AI-powered browser extension designed to make interactions with AI platforms smarter, more useful, and more context-aware. It uses Retrieval-Augmented Generation (RAG) technology to retrieve relevant information and provide additional context to AI models, helping them generate more accurate and meaningful responses. VectorRAG aims to improve the way users interact with AI by making it easier to understand information, perform research, learn new concepts, and complete everyday tasks. It is designed for students, developers, researchers, and professionals who regularly use AI tools for learning, problem-solving, and productivity. By combining intelligent information retrieval with AI assistance, VectorRAG helps reduce irrelevant responses and provides better contextual support during conversations. Its goal is to create a smoother and more efficient AI experience directly through the browser, with subscription options planned for users who need different levels of access and features.
+
+                          </p>
+
+                      </div>
+
+                  </div>
+
+              </section>
+
+
+          </main>
+
+
+
+          <!-- ================================================= -->
+          <!-- FOOTER -->
+          <!-- ================================================= -->
+
+          <footer class="footer">
+
+              <div class="footer-brand">
+
+                  <h3>
+                      Vector<span>RAG</span>
+                  </h3>
+
+                  <p>
+                      Intelligent AI Response Verification.
+                  </p>
+
+              </div>
+
+
+              <div class="footer-right">
+
+                  <p>
+                      © 2026 VectorRAG. All rights reserved.
+                  </p>
+
+              </div>
+
+          </footer>
+
+
+      </div>
+
+
+      <!-- ================================================= -->
+      <!-- PLAN SELECTION MODAL -->
+      <!-- ================================================= -->
+
+      <div class="modal-overlay" id="planModal">
+
+          <div class="modal-box">
+
+              <button class="modal-close" id="closeModal">
+                  ×
+              </button>
+
+              <div class="modal-icon">
+                  ✦
+              </div>
+
+              <h2 id="modalTitle">
+                  Choose your plan
+              </h2>
+
+              <p id="modalDescription">
+                  Continue to explore VectorRAG.
+              </p>
+
+              <button class="modal-primary" id="continueBtn">
+                  Continue
+              </button>
+
+              <button class="modal-secondary" id="cancelBtn">
+                  Cancel
+              </button>
+
+          </div>
+
+      </div>
+
+
+      <!-- ================================================= -->
+      <!-- JAVASCRIPT -->
+      <!-- ================================================= -->
+
+<script type="module" src="script.js"></script>
+
+  </body>
+
+  </html>

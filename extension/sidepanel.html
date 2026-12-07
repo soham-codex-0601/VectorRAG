@@ -1,9 +1,7 @@
 <!DOCTYPE html>
-
-<html>
+<html lang="en">
 
 <head>
-
     <meta charset="UTF-8">
 
     <meta
@@ -11,23 +9,17 @@
         content="width=device-width, initial-scale=1.0"
     >
 
-    <title>
-        Adaptive RAG
-    </title>
+    <title>Adaptive RAG</title>
 
     <link
         rel="stylesheet"
         href="sidepanel.css"
     >
-
 </head>
-
 
 <body>
 
-
 <div class="app">
-
 
     <!-- HEADER -->
 
@@ -53,12 +45,27 @@
 
         </div>
 
+        <div class="header-controls">
 
-        <div
-            id="platform"
-            class="platform"
-        >
-            Waiting...
+            <!-- SUBSCRIPTION BUTTON -->
+
+            <button
+                type="button"
+                id="subscriptionBtn"
+                class="subscription-btn"
+            >
+                Upgrade
+            </button>
+
+            <!-- PLATFORM STATUS -->
+
+            <div
+                id="platform"
+                class="platform"
+            >
+                Waiting...
+            </div>
+
         </div>
 
     </header>
@@ -74,56 +81,93 @@
                 CURRENT RESPONSE
             </span>
 
-            <span
-                id="status"
-                class="status"
-            ></span>
+            <div class="response-header-controls">
+
+                <!-- AUTO DETECT TOGGLE -->
+
+                <div class="auto-toggle-container">
+
+                    <span class="auto-toggle-label">
+                        Auto Detect
+                    </span>
+
+                    <label class="switch">
+
+                        <input
+                            type="checkbox"
+                            id="autoExtractToggle"
+                        >
+
+                        <span class="slider"></span>
+
+                    </label>
+
+                </div>
+
+                <!-- EXISTING STATUS -->
+
+                <span
+                    id="status"
+                    class="status"
+                ></span>
+
+            </div>
 
         </div>
 
+
+        <!-- RESPONSE CONTENT -->
 
         <div
             id="response"
             class="response"
         >
-
             Waiting for an AI response...
-
         </div>
+
 
         <!-- MANUAL INPUT -->
+
         <div style="margin-top: 10px;">
-            <textarea id="manualInput" style="
-                width: 100%;
-                padding: 8px;
-                background: rgba(255,255,255,0.05);
-                border: 1px solid var(--border);
-                border-radius: 6px;
-                color: var(--text);
-                font-size: 11px;
-                resize: vertical;
-                min-height: 60px;
-                font-family: inherit;
-                box-sizing: border-box;
-            " placeholder="Or paste AI response here manually..."></textarea>
+
+            <textarea
+                id="manualInput"
+                style="
+                    width: 100%;
+                    padding: 8px;
+                    background: rgba(255,255,255,0.05);
+                    border: 1px solid var(--border);
+                    border-radius: 6px;
+                    color: var(--text);
+                    font-size: 11px;
+                    resize: vertical;
+                    min-height: 60px;
+                    font-family: inherit;
+                    box-sizing: border-box;
+                "
+                placeholder="Or paste AI response here manually..."
+            ></textarea>
+
         </div>
+
+
+        <!-- ANALYZE BUTTON -->
 
         <button
             id="analyzeBtn"
             class="analyze-btn"
         >
-
             ✦ Analyze Response
-
         </button>
+
+
+        <!-- CLEAR RESPONSE -->
 
         <button
             id="clearResponse"
             class="clear-response-btn"
         >
-
             ✕ Clear Response
-
         </button>
 
     </section>
@@ -137,7 +181,6 @@
             RELIABILITY
         </div>
 
-
         <div class="score-row">
 
             <div
@@ -147,17 +190,14 @@
                 --
             </div>
 
-
             <div
                 id="scoreLabel"
                 class="score-label"
             >
                 Waiting
-
             </div>
 
         </div>
-
 
         <div class="score-bar">
 
@@ -168,7 +208,10 @@
 
         </div>
 
-        <div id="metricsSummary" class="metrics-summary"></div>
+        <div
+            id="metricsSummary"
+            class="metrics-summary"
+        ></div>
 
     </section>
 
@@ -183,23 +226,16 @@
                 CLAIM ANALYSIS
             </span>
 
-            <span
-                id="claimCount"
-            >
+            <span id="claimCount">
                 0
             </span>
 
         </div>
 
-
-        <div
-            id="claims"
-        >
+        <div id="claims">
 
             <div class="empty">
-
                 Claims will appear after analysis.
-
             </div>
 
         </div>
@@ -217,23 +253,16 @@
                 SOURCE TRACE
             </span>
 
-            <span
-                id="sourceCount"
-            >
+            <span id="sourceCount">
                 0
             </span>
 
         </div>
 
-
-        <div
-            id="sources"
-        >
+        <div id="sources">
 
             <div class="empty">
-
                 Verification sources will appear here.
-
             </div>
 
         </div>
@@ -246,15 +275,10 @@
     <section>
 
         <div class="section-header">
-
             RECENT ANALYSES
-
         </div>
 
-
-        <div
-            id="history"
-        ></div>
+        <div id="history"></div>
 
     </section>
 
@@ -271,20 +295,16 @@
 
         </div>
 
-
-        <button
-            id="clearHistory"
-        >
-
+        <button id="clearHistory">
             Clear
-
         </button>
 
     </footer>
 
-
 </div>
 
+
+<!-- EXISTING JAVASCRIPT -->
 
 <script src="sidepanel.js"></script>
 

@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>VectorRAG | Create Account</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #0b0b0f;
+            color: #eeeeef;
+            display: flex;
+        }
+
+        .left-panel {
+            width: 52%;
+            padding: 60px 70px;
+            background: linear-gradient(135deg, #17131f, #0b0b0f);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .logo {
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, #7542aa, #a66bd1);
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 30px;
+            font-weight: 800;
+        }
+
+        .brand h2 {
+            font-size: 23px;
+        }
+
+        .brand h2 span {
+            color: #b88be3;
+        }
+
+        .brand p {
+            font-size: 11px;
+            color: #999;
+            margin-top: 4px;
+        }
+
+        .hero h1 {
+            font-size: clamp(42px, 5vw, 68px);
+            line-height: 1.18;
+            font-weight: 800;
+            margin-bottom: 25px;
+        }
+
+        .hero h1 span {
+            color: #b88be3;
+        }
+
+        .hero p {
+            color: #aaa;
+            font-size: 15px;
+            line-height: 1.9;
+            max-width: 480px;
+        }
+
+        .benefits {
+            margin-top: 35px;
+        }
+
+        .benefits p {
+            margin: 15px 0;
+            color: #ccc;
+        }
+
+        .benefits span {
+            color: #75d6a1;
+            margin-right: 10px;
+        }
+
+        .right-panel {
+            width: 48%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 45px 30px;
+        }
+
+        .register-card {
+            width: 100%;
+            max-width: 465px;
+            padding: 45px 38px;
+            background: rgba(255, 255, 255, 0.035);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 24px;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 15px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        .back-link {
+            color: #aaa;
+            text-decoration: none;
+            font-size: 12px;
+        }
+
+        .back-link:hover {
+            color: #b88be3;
+        }
+
+        .card-icon {
+            width: 60px;
+            height: 60px;
+            margin: 35px auto 20px;
+            background: rgba(141, 91, 196, 0.15);
+            border-radius: 17px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #c99af0;
+            font-size: 30px;
+        }
+
+        .register-card h1 {
+            text-align: center;
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            text-align: center;
+            font-size: 12px;
+            color: #999;
+            margin-bottom: 32px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 10px;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 16px;
+            background: #101014;
+            border: 1px solid #303036;
+            border-radius: 10px;
+            outline: none;
+            color: white;
+            font-size: 13px;
+        }
+
+        .form-group input:focus {
+            border-color: #a66bd1;
+            box-shadow: 0 0 0 3px rgba(141, 91, 196, 0.12);
+        }
+
+        .password-note {
+            font-size: 10px;
+            color: #888;
+            margin-top: 8px;
+        }
+
+        .terms {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            font-size: 11px;
+            color: #aaa;
+            margin: 22px 0;
+            line-height: 1.6;
+        }
+
+        .terms input {
+            accent-color: #a66bd1;
+            margin-top: 3px;
+        }
+
+        .terms a {
+            color: #b88be3;
+            text-decoration: none;
+        }
+
+        .register-button {
+            width: 100%;
+            padding: 16px;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(90deg, #7542aa, #9859c8);
+            color: white;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        .register-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(141, 91, 196, 0.3);
+        }
+
+        .login-text {
+            text-align: center;
+            margin-top: 25px;
+            font-size: 12px;
+            color: #999;
+        }
+
+        .login-text a {
+            color: #bd91e5;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .error-message {
+            color: #ff7777;
+            font-size: 12px;
+            margin-bottom: 15px;
+            display: none;
+        }
+
+        @media(max-width: 850px) {
+            .left-panel {
+                display: none;
+            }
+
+            .right-panel {
+                width: 100%;
+                padding: 20px;
+            }
+
+            .register-card {
+                padding: 35px 25px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <section class="left-panel">
+
+        <div class="brand">
+
+            <div class="logo">V</div>
+
+            <div>
+                <h2>Vector<span>RAG</span></h2>
+                <p>AI Response Verification</p>
+            </div>
+
+        </div>
+
+        <div class="hero">
+
+            <h1>
+                Create Your<br>
+                Account.<br>
+                <span>Trust Your AI.</span>
+            </h1>
+
+            <p>
+                Join VectorRAG and take control of your
+                AI-generated responses with intelligent
+                verification and trusted sources.
+            </p>
+
+            <div class="benefits">
+                <p><span>✓</span> Verify AI-generated responses</p>
+                <p><span>✓</span> Discover trusted sources</p>
+                <p><span>✓</span> Manage your subscription</p>
+            </div>
+
+        </div>
+
+        <p style="font-size:11px;color:#666;">
+            © 2026 VectorRAG. All rights reserved.
+        </p>
+
+    </section>
+
+
+    <section class="right-panel">
+
+        <div class="register-card">
+
+            <a href="login.html" class="back-link">
+                ← Back to Sign In
+            </a>
+
+            <div class="card-icon">✦</div>
+
+            <h1>Create Account</h1>
+
+            <p class="subtitle">
+                Enter your details to get started.
+            </p>
+
+            <form id="registerForm">
+
+                <div class="error-message" id="errorMessage"></div>
+
+                <div class="form-group">
+
+                    <label>Full Name</label>
+
+                    <input
+                        type="text"
+                        id="fullName"
+                        placeholder="Enter your full name"
+                        required
+                    >
+
+                </div>
+
+                <div class="form-group">
+
+                    <label>Email Address</label>
+
+                    <input
+                        type="email"
+                        id="email"
+                        placeholder="you@example.com"
+                        required
+                    >
+
+                </div>
+
+                <div class="form-group">
+
+                    <label>Password</label>
+
+                    <input
+                        type="password"
+                        id="password"
+                        placeholder="Create a password"
+                        minlength="8"
+                        required
+                    >
+
+                    <p class="password-note">
+                        Minimum 8 characters.
+                    </p>
+
+                </div>
+
+                <div class="form-group">
+
+                    <label>Confirm Password</label>
+
+                    <input
+                        type="password"
+                        id="confirmPassword"
+                        placeholder="Re-enter your password"
+                        required
+                    >
+
+                </div>
+
+                <label class="terms">
+
+                    <input type="checkbox" id="terms" required>
+
+                    <span>
+                        I agree to the
+                        <a href="#">Terms of Service</a>
+                        and
+                        <a href="#">Privacy Policy</a>.
+                    </span>
+
+                </label>
+
+                <button type="submit" class="register-button">
+                    Create Account →
+                </button>
+
+            </form>
+
+            <p class="login-text">
+                Already have an account?
+                <a href="login.html">Sign In</a>
+            </p>
+
+        </div>
+
+    </section>
+
+<script type="module" src="firebase-auth.js"></script>
+   
+</body>
+</html>
