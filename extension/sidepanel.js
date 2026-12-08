@@ -3,6 +3,7 @@
 // =========================================================
 
 const platformElement = document.getElementById("platform");
+const platformStatusDot = document.getElementById("platformStatusDot");
 const responseElement = document.getElementById("response");
 const statusElement = document.getElementById("status");
 const analyzeButton = document.getElementById("analyzeBtn");
@@ -279,7 +280,7 @@ async function loadData() {
             currentWebsite = data.sourceWebsite || "";
             currentURL = data.sourceURL || "";
 
-            platformElement.textContent = currentPlatform;
+                updatePlatformDisplay(currentPlatform, true);
 
             responseElement.textContent =
                 currentAnswer.substring(0, 4000) +
@@ -2135,4 +2136,18 @@ if (subscriptionBtn) {
         });
 
     });
+}
+// =========================================================
+// HEADER PLATFORM DISPLAY
+// =========================================================
+
+function updatePlatformDisplay(name, detected = false) {
+
+    platformElement.textContent = name || "";
+
+    if (platformStatusDot) {
+        platformStatusDot.style.display =
+            detected ? "inline-block" : "none";
+    }
+
 }

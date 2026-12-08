@@ -196,19 +196,23 @@ app.post(
 
             });
 
-        } catch (error) {
+} catch (error) {
 
-            console.error("Order creation error:", error);
+    console.error("========== RAZORPAY ORDER ERROR ==========");
+    console.error("Message:", error.message);
+    console.error("Status Code:", error.statusCode);
+    console.error("Error Code:", error.error?.code);
+    console.error("Description:", error.error?.description);
+    console.error("Full Error:", JSON.stringify(error, null, 2));
+    console.error("==========================================");
 
-            res.status(500).json({
+    res.status(500).json({
+        success: false,
+        message: "Unable to create payment order",
+        error: error.error?.description || error.message
+    });
 
-                success: false,
-
-                message: "Unable to create payment order"
-
-            });
-
-        }
+}
 
     }
 );

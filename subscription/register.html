@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
@@ -6,6 +7,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>VectorRAG | Create Account</title>
+
+    <meta name="description"
+        content="Create your VectorRAG account and experience intelligent AI response verification.">
+
+    <meta name="theme-color" content="#0b0b0f">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -41,32 +47,17 @@
             display: flex;
             align-items: center;
             gap: 15px;
+            text-decoration: none;
+            width: fit-content;
         }
 
-        .logo {
-            width: 50px;
-            height: 50px;
-            background: linear-gradient(135deg, #7542aa, #a66bd1);
-            border-radius: 14px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 30px;
-            font-weight: 800;
-        }
-
-        .brand h2 {
-            font-size: 23px;
-        }
-
-        .brand h2 span {
-            color: #b88be3;
-        }
-
-        .brand p {
-            font-size: 11px;
-            color: #999;
-            margin-top: 4px;
+        .brand-image {
+            display: block;
+            width: 220px;
+            height: 70px;
+            max-width: 100%;
+            object-fit: contain;
+            object-position: left center;
         }
 
         .hero h1 {
@@ -139,8 +130,14 @@
             display: flex;
             justify-content: center;
             align-items: center;
-            color: #c99af0;
-            font-size: 30px;
+            overflow: hidden;
+        }
+
+        .card-brand-icon {
+            width: 43px;
+            height: 43px;
+            object-fit: contain;
+            display: block;
         }
 
         .register-card h1 {
@@ -202,6 +199,7 @@
         .terms input {
             accent-color: #a66bd1;
             margin-top: 3px;
+            flex-shrink: 0;
         }
 
         .terms a {
@@ -261,23 +259,49 @@
                 padding: 35px 25px;
             }
         }
+
+        @media(max-width: 500px) {
+            .right-panel {
+                padding: 15px;
+            }
+
+            .register-card {
+                padding: 30px 20px;
+                border-radius: 18px;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                transition-duration: 0.01ms !important;
+                animation-duration: 0.01ms !important;
+            }
+        }
     </style>
 </head>
 
 <body>
 
+    <!-- LEFT PANEL -->
+
     <section class="left-panel">
 
-        <div class="brand">
+        <!-- BRAND -->
 
-            <div class="logo">V</div>
+        <a href="index.html" class="brand">
 
-            <div>
-                <h2>Vector<span>RAG</span></h2>
-                <p>AI Response Verification</p>
-            </div>
+            <img
+                src="../extension/assets/branding/brand-horizontal.png"
+                alt="VectorRAG"
+                class="brand-image"
+            >
 
-        </div>
+        </a>
+
+
+        <!-- HERO CONTENT -->
 
         <div class="hero">
 
@@ -294,12 +318,19 @@
             </p>
 
             <div class="benefits">
+
                 <p><span>✓</span> Verify AI-generated responses</p>
+
                 <p><span>✓</span> Discover trusted sources</p>
+
                 <p><span>✓</span> Manage your subscription</p>
+
             </div>
 
         </div>
+
+
+        <!-- COPYRIGHT -->
 
         <p style="font-size:11px;color:#666;">
             © 2026 VectorRAG. All rights reserved.
@@ -307,6 +338,8 @@
 
     </section>
 
+
+    <!-- RIGHT PANEL -->
 
     <section class="right-panel">
 
@@ -316,7 +349,21 @@
                 ← Back to Sign In
             </a>
 
-            <div class="card-icon">✦</div>
+
+            <!-- BRAND ICON -->
+
+            <div class="card-icon">
+
+                <img
+                    src="../extension/assets/branding/logo-icon.png"
+                    alt="VectorRAG Logo"
+                    class="card-brand-icon"
+                >
+
+            </div>
+
+
+            <!-- HEADING -->
 
             <h1>Create Account</h1>
 
@@ -324,45 +371,71 @@
                 Enter your details to get started.
             </p>
 
+
+            <!-- REGISTRATION FORM -->
+
             <form id="registerForm">
 
-                <div class="error-message" id="errorMessage"></div>
+                <div
+                    class="error-message"
+                    id="errorMessage"
+                    role="alert"
+                    aria-live="polite"
+                ></div>
+
+
+                <!-- FULL NAME -->
 
                 <div class="form-group">
 
-                    <label>Full Name</label>
+                    <label for="fullName">
+                        Full Name
+                    </label>
 
                     <input
                         type="text"
                         id="fullName"
                         placeholder="Enter your full name"
+                        autocomplete="name"
                         required
                     >
 
                 </div>
 
+
+                <!-- EMAIL -->
+
                 <div class="form-group">
 
-                    <label>Email Address</label>
+                    <label for="email">
+                        Email Address
+                    </label>
 
                     <input
                         type="email"
                         id="email"
                         placeholder="you@example.com"
+                        autocomplete="email"
                         required
                     >
 
                 </div>
 
+
+                <!-- PASSWORD -->
+
                 <div class="form-group">
 
-                    <label>Password</label>
+                    <label for="password">
+                        Password
+                    </label>
 
                     <input
                         type="password"
                         id="password"
                         placeholder="Create a password"
                         minlength="8"
+                        autocomplete="new-password"
                         required
                     >
 
@@ -372,22 +445,35 @@
 
                 </div>
 
+
+                <!-- CONFIRM PASSWORD -->
+
                 <div class="form-group">
 
-                    <label>Confirm Password</label>
+                    <label for="confirmPassword">
+                        Confirm Password
+                    </label>
 
                     <input
                         type="password"
                         id="confirmPassword"
                         placeholder="Re-enter your password"
+                        autocomplete="new-password"
                         required
                     >
 
                 </div>
 
+
+                <!-- TERMS AND CONDITIONS -->
+
                 <label class="terms">
 
-                    <input type="checkbox" id="terms" required>
+                    <input
+                        type="checkbox"
+                        id="terms"
+                        required
+                    >
 
                     <span>
                         I agree to the
@@ -398,11 +484,20 @@
 
                 </label>
 
-                <button type="submit" class="register-button">
+
+                <!-- REGISTER BUTTON -->
+
+                <button
+                    type="submit"
+                    class="register-button"
+                >
                     Create Account →
                 </button>
 
             </form>
+
+
+            <!-- LOGIN LINK -->
 
             <p class="login-text">
                 Already have an account?
@@ -413,7 +508,13 @@
 
     </section>
 
-<script type="module" src="firebase-auth.js"></script>
-   
+
+    <!-- EXISTING FIREBASE AUTHENTICATION -->
+
+    <script
+        type="module"
+        src="firebase-auth.js"
+    ></script>
+
 </body>
 </html>

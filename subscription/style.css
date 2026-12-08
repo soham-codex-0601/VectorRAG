@@ -855,12 +855,7 @@ a {
 
     border-radius: 17px;
 
-    background: linear-gradient(
-        135deg,
-        var(--purple),
-        var(--purple-dark)
-    );
-
+    
     color: white;
 
     font-size: 32px;
@@ -1187,6 +1182,201 @@ a {
     .profile-dropdown {
         right: -5px;
         width: 240px;
+    }
+
+
+}
+/* ==========================================
+   VECTORRAG PNG BRANDING
+   ========================================== */
+
+/* Main navbar branding */
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.brand-image {
+    width: 190px;
+    max-width: 100%;
+    height: auto;
+    object-fit: contain;
+    display: block;
+}
+
+/* Footer branding */
+
+.footer-brand-image {
+    width: 155px;
+    height: auto;
+    object-fit: contain;
+    display: block;
+}
+
+/* About section icon */
+
+.about-brand-icon {
+    width: 65px;
+    height: 65px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+/* Mobile branding */
+
+@media (max-width: 600px) {
+    .brand-image {
+        width: 155px;
+    }
+
+    .footer-brand-image {
+        width: 140px;
+    }
+}
+/* =====================================
+   NEW PNG BRANDING
+===================================== */
+
+.brand-full-logo {
+    display: block;
+    width: 190px;
+    max-width: 100%;
+    height: 55px;
+    object-fit: contain;
+    object-position: left center;
+}
+
+.about-brand-logo {
+    width: 45px;
+    height: 45px;
+    object-fit: contain;
+}
+
+.footer-brand-name {
+    width: 180px;
+    height: 50px;
+    object-fit: contain;
+    display: block;
+}
+
+.modal-brand-logo {
+    width: 55px;
+    height: 55px;
+    object-fit: contain;
+    display: block;
+    margin: auto;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+}
+
+.about-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* ================================================= */
+/* VECTORRAG NAVBAR BRANDING */
+/* ================================================= */
+
+.navbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 85px;
+    padding: 12px 5%;
+    gap: 30px;
+}
+
+/* LOGO CONTAINER */
+
+.brand {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-shrink: 0;
+    text-decoration: none;
+    min-width: 200px;
+}
+
+/* FULL HORIZONTAL LOGO */
+
+.brand-full-logo {
+    display: block;
+    width: 205px;
+    height: 62px;
+    object-fit: contain;
+    object-position: left center;
+    max-width: 100%;
+}
+
+/* NAVIGATION LINKS */
+
+.nav-links {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 35px;
+    flex: 1;
+}
+
+/* PROFILE SECTION */
+
+.profile-container {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+/* RESPONSIVE NAVBAR */
+
+@media (max-width: 900px) {
+
+    .navbar {
+        padding: 12px 3%;
+        gap: 15px;
+    }
+
+    .brand {
+        min-width: 150px;
+    }
+
+    .brand-full-logo {
+        width: 165px;
+        height: 55px;
+    }
+
+    .nav-links {
+        gap: 18px;
+    }
+
+}
+
+@media (max-width: 600px) {
+
+    .navbar {
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    .brand-full-logo {
+        width: 155px;
+        height: 48px;
+    }
+
+    .nav-links {
+        order: 3;
+        width: 100%;
+        flex-basis: 100%;
+        justify-content: center;
+        gap: 25px;
     }
 
 }

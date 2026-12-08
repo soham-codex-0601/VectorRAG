@@ -1,20 +1,12 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Adaptive RAG</title>
-
-    <link
-        rel="stylesheet"
-        href="sidepanel.css"
-    >
+    <link rel="stylesheet" href="sidepanel.css">
 </head>
 
 <body>
@@ -22,32 +14,17 @@
 <div class="app">
 
     <!-- HEADER -->
-
     <header class="header">
 
         <div class="brand">
-
-            <div class="logo">
-                ✦
-            </div>
-
-            <div>
-
-                <div class="title">
-                    Adaptive RAG
-                </div>
-
-                <div class="subtitle">
-                    AI Verification Engine
-                </div>
-
-            </div>
-
+            <img
+                src="../assets/branding/brand-horizontal.png"
+                alt="Adaptive RAG"
+                class="brand-logo"
+            >
         </div>
 
         <div class="header-controls">
-
-            <!-- SUBSCRIPTION BUTTON -->
 
             <button
                 type="button"
@@ -57,33 +34,28 @@
                 Upgrade
             </button>
 
-            <!-- PLATFORM STATUS -->
+            <div class="platform">
+                <span id="platform">Waiting...</span>
 
-            <div
-                id="platform"
-                class="platform"
-            >
-                Waiting...
+                <span
+                    id="platformStatusDot"
+                    class="platform-status-dot"
+                    style="display: none;"
+                ></span>
             </div>
 
         </div>
 
     </header>
 
-
     <!-- CURRENT RESPONSE -->
-
     <section>
 
         <div class="section-header">
 
-            <span>
-                CURRENT RESPONSE
-            </span>
+            <span>CURRENT RESPONSE</span>
 
             <div class="response-header-controls">
-
-                <!-- AUTO DETECT TOGGLE -->
 
                 <div class="auto-toggle-container">
 
@@ -104,30 +76,15 @@
 
                 </div>
 
-                <!-- EXISTING STATUS -->
-
-                <span
-                    id="status"
-                    class="status"
-                ></span>
-
             </div>
 
         </div>
 
-
-        <!-- RESPONSE CONTENT -->
-
-        <div
-            id="response"
-            class="response"
-        >
+        <div id="response" class="response">
             Waiting for an AI response...
         </div>
 
-
         <!-- MANUAL INPUT -->
-
         <div style="margin-top: 10px;">
 
             <textarea
@@ -150,31 +107,23 @@
 
         </div>
 
-
-        <!-- ANALYZE BUTTON -->
-
-        <button
-            id="analyzeBtn"
-            class="analyze-btn"
-        >
+        <button id="analyzeBtn" class="analyze-btn">
             ✦ Analyze Response
         </button>
 
-
-        <!-- CLEAR RESPONSE -->
-
         <button
+            type="button"
             id="clearResponse"
             class="clear-response-btn"
         >
             ✕ Clear Response
         </button>
 
+        <div id="status"></div>
+
     </section>
 
-
     <!-- RELIABILITY -->
-
     <section class="reliability-card">
 
         <div class="section-header">
@@ -183,52 +132,30 @@
 
         <div class="score-row">
 
-            <div
-                id="score"
-                class="score"
-            >
-                --
-            </div>
+            <div id="score" class="score">--</div>
 
-            <div
-                id="scoreLabel"
-                class="score-label"
-            >
+            <div id="scoreLabel" class="score-label">
                 Waiting
             </div>
 
         </div>
 
         <div class="score-bar">
-
-            <div
-                id="scoreFill"
-                class="score-fill"
-            ></div>
-
+            <div id="scoreFill" class="score-fill"></div>
         </div>
 
-        <div
-            id="metricsSummary"
-            class="metrics-summary"
-        ></div>
+        <div id="metricsSummary" class="metrics-summary"></div>
 
     </section>
 
-
     <!-- CLAIM ANALYSIS -->
-
     <section>
 
         <div class="section-header">
 
-            <span>
-                CLAIM ANALYSIS
-            </span>
+            <span>CLAIM ANALYSIS</span>
 
-            <span id="claimCount">
-                0
-            </span>
+            <span id="claimCount">0</span>
 
         </div>
 
@@ -242,20 +169,14 @@
 
     </section>
 
-
     <!-- SOURCE TRACE -->
-
     <section>
 
         <div class="section-header">
 
-            <span>
-                SOURCE TRACE
-            </span>
+            <span>SOURCE TRACE</span>
 
-            <span id="sourceCount">
-                0
-            </span>
+            <span id="sourceCount">0</span>
 
         </div>
 
@@ -269,9 +190,7 @@
 
     </section>
 
-
     <!-- HISTORY -->
-
     <section>
 
         <div class="section-header">
@@ -282,20 +201,15 @@
 
     </section>
 
-
     <!-- FOOTER -->
-
     <footer>
 
         <div>
-
             <span class="online"></span>
-
             RAG Engine
-
         </div>
 
-        <button id="clearHistory">
+        <button type="button" id="clearHistory">
             Clear
         </button>
 
@@ -303,11 +217,7 @@
 
 </div>
 
-
-<!-- EXISTING JAVASCRIPT -->
-
 <script src="sidepanel.js"></script>
 
 </body>
-
 </html>

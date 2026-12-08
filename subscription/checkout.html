@@ -5,6 +5,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Secure Checkout | VectorRAG</title>
     <meta name="theme-color" content="#0b0b0f">
 
@@ -116,6 +117,16 @@
             gap: 12px;
             text-decoration: none;
             color: white;
+        }
+
+        /* BRANDING IMAGE */
+
+        .brand-full-logo {
+            display: block;
+            width: 190px;
+            height: 55px;
+            object-fit: contain;
+            object-position: left center;
         }
 
         .brand-logo {
@@ -593,10 +604,23 @@
             border-top: 1px solid var(--border);
             color: #777783;
             font-size: 11px;
+
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
         }
 
         .footer span {
             color: var(--primary-light);
+        }
+
+        .footer-brand-name {
+            display: block;
+            width: 150px;
+            height: 42px;
+            object-fit: contain;
         }
 
         /* RESPONSIVE DESIGN */
@@ -619,6 +643,11 @@
             .navbar {
                 height: 65px;
                 padding: 0 18px;
+            }
+
+            .brand-full-logo {
+                width: 155px;
+                height: 45px;
             }
 
             .brand-name {
@@ -649,6 +678,11 @@
             .price {
                 font-size: 37px;
             }
+
+            .footer-brand-name {
+                width: 135px;
+                height: 38px;
+            }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -667,34 +701,51 @@
 
     <div class="background-grid"></div>
 
+    <!-- ================================================= -->
     <!-- NAVIGATION -->
+    <!-- ================================================= -->
 
     <nav class="navbar">
+
         <a href="index.html" class="brand">
-            <div class="brand-logo">✦</div>
-            <div class="brand-name">
-                Vector<span>RAG</span>
-            </div>
+
+            <img
+                src="../extension/assets/branding/brand-horizontal.png"
+                alt="VectorRAG"
+                class="brand-full-logo"
+            >
+
         </a>
 
         <div class="nav-right">
+
             <div class="secure-indicator">
+
                 <svg width="16" height="16" viewBox="0 0 24 24"
                      fill="none" stroke="currentColor"
                      stroke-width="2">
+
                     <rect x="4" y="10" width="16" height="11" rx="2"/>
                     <path d="M8 10V7a4 4 0 118 0v3"/>
+
                 </svg>
+
                 Secure Checkout
+
             </div>
+
         </div>
+
     </nav>
 
+    <!-- ================================================= -->
     <!-- MAIN CHECKOUT -->
+    <!-- ================================================= -->
 
     <main class="main-container">
 
         <div class="page-heading">
+
             <div class="page-label">
                 <span></span>
                 Secure Payment
@@ -708,6 +759,7 @@
                 You're just one step away from your VectorRAG subscription.
                 Review your order and continue securely.
             </p>
+
         </div>
 
         <div class="checkout-layout">
@@ -717,24 +769,32 @@
             <section class="checkout-card">
 
                 <div class="section-heading">
+
                     <div class="section-icon">
+
                         <svg width="21" height="21"
                              viewBox="0 0 24 24"
                              fill="none" stroke="currentColor"
                              stroke-width="2">
+
                             <rect x="3" y="4" width="18" height="17" rx="2"/>
                             <path d="M7 9h10M7 13h10M7 17h5"/>
+
                         </svg>
+
                     </div>
 
                     <div>
                         <h2>Order Summary</h2>
                         <p>Review your selected subscription</p>
                     </div>
+
                 </div>
 
                 <div class="plan-box">
+
                     <div class="plan-top">
+
                         <div class="plan-name" id="planName">
                             Loading...
                         </div>
@@ -742,6 +802,7 @@
                         <div class="plan-badge">
                             SUBSCRIPTION
                         </div>
+
                     </div>
 
                     <div class="price" id="planPrice">
@@ -752,6 +813,7 @@
                     <p class="plan-description">
                         VectorRAG subscription purchase
                     </p>
+
                 </div>
 
                 <div class="price-row">
@@ -774,24 +836,39 @@
                 <!-- CUSTOMER INFORMATION -->
 
                 <div class="customer-section">
-                    <p class="customer-label">PAYMENT ACCOUNT</p>
+
+                    <p class="customer-label">
+                        PAYMENT ACCOUNT
+                    </p>
 
                     <div class="customer-box">
+
                         <div class="customer-icon">
+
                             <svg width="19" height="19"
                                  viewBox="0 0 24 24"
                                  fill="none" stroke="currentColor"
                                  stroke-width="2">
+
                                 <circle cx="12" cy="8" r="4"/>
                                 <path d="M5 21v-2a7 7 0 0114 0v2"/>
+
                             </svg>
+
                         </div>
 
                         <div class="customer-details">
+
                             <strong>Registered Account</strong>
-                            <span id="customerEmail">Checking account...</span>
+
+                            <span id="customerEmail">
+                                Checking account...
+                            </span>
+
                         </div>
+
                     </div>
+
                 </div>
 
             </section>
@@ -801,20 +878,26 @@
             <section class="checkout-card">
 
                 <div class="section-heading">
+
                     <div class="section-icon">
+
                         <svg width="21" height="21"
                              viewBox="0 0 24 24"
                              fill="none" stroke="currentColor"
                              stroke-width="2">
+
                             <rect x="2" y="5" width="20" height="14" rx="3"/>
                             <path d="M2 10h20M7 15h3"/>
+
                         </svg>
+
                     </div>
 
                     <div>
                         <h2>Payment Details</h2>
                         <p>Secure payment powered by Razorpay</p>
                     </div>
+
                 </div>
 
                 <p class="payment-description">
@@ -823,62 +906,89 @@
                 </p>
 
                 <div class="payment-feature">
+
                     <div class="feature-icon">
+
                         <svg width="17" height="17"
                              viewBox="0 0 24 24"
                              fill="none" stroke="currentColor"
                              stroke-width="2.5">
+
                             <path d="M5 12l5 5L20 7"/>
+
                         </svg>
+
                     </div>
 
                     <div class="feature-text">
+
                         <strong>Secure Payment Processing</strong>
+
                         <span>
                             Your payment is processed through Razorpay's
                             secure payment gateway.
                         </span>
+
                     </div>
+
                 </div>
 
                 <div class="payment-feature">
+
                     <div class="feature-icon">
+
                         <svg width="17" height="17"
                              viewBox="0 0 24 24"
                              fill="none" stroke="currentColor"
                              stroke-width="2">
+
                             <rect x="4" y="10" width="16" height="11" rx="2"/>
                             <path d="M8 10V7a4 4 0 118 0v3"/>
+
                         </svg>
+
                     </div>
 
                     <div class="feature-text">
+
                         <strong>Protected Account</strong>
+
                         <span>
                             Payment requests are associated with your
                             authenticated VectorRAG account.
                         </span>
+
                     </div>
+
                 </div>
 
                 <div class="payment-feature">
+
                     <div class="feature-icon">
+
                         <svg width="17" height="17"
                              viewBox="0 0 24 24"
                              fill="none" stroke="currentColor"
                              stroke-width="2">
+
                             <path d="M4 4h16v16H4z"/>
                             <path d="M8 9h8M8 13h8M8 17h5"/>
+
                         </svg>
+
                     </div>
 
                     <div class="feature-text">
+
                         <strong>Payment Verification</strong>
+
                         <span>
                             Your payment is verified by the VectorRAG
                             payment server.
                         </span>
+
                     </div>
+
                 </div>
 
                 <div class="divider"></div>
@@ -886,27 +996,37 @@
                 <!-- PAY BUTTON -->
 
                 <button class="pay-button" id="payButton" disabled>
+
                     <svg width="19" height="19"
                          viewBox="0 0 24 24"
                          fill="none" stroke="currentColor"
                          stroke-width="2">
+
                         <rect x="3" y="5" width="18" height="14" rx="3"/>
                         <path d="M3 10h18"/>
+
                     </svg>
+
                     Loading...
+
                 </button>
 
                 <div class="message" id="message"></div>
 
                 <div class="security-note">
+
                     <svg width="15" height="15"
                          viewBox="0 0 24 24"
                          fill="none" stroke="currentColor"
                          stroke-width="2">
+
                         <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/>
                         <path d="M9 12l2 2 4-4"/>
+
                     </svg>
+
                     Secure checkout powered by Razorpay
+
                 </div>
 
             </section>
@@ -916,24 +1036,43 @@
         <!-- BACK BUTTON -->
 
         <a href="index.html" class="back-link">
+
             <svg width="17" height="17"
                  viewBox="0 0 24 24"
                  fill="none" stroke="currentColor"
                  stroke-width="2">
+
                 <path d="M19 12H5M12 19l-7-7 7-7"/>
+
             </svg>
+
             Back to Subscription Plans
+
         </a>
 
     </main>
 
+    <!-- ================================================= -->
     <!-- FOOTER -->
+    <!-- ================================================= -->
 
     <footer class="footer">
-        © 2026 <span>VectorRAG</span>. All rights reserved.
+
+        <img
+            src="../extension/assets/branding/wordmark.png"
+            alt="VectorRAG"
+            class="footer-brand-name"
+        >
+
+        <p>
+            © 2026 <span>VectorRAG</span>. All rights reserved.
+        </p>
+
     </footer>
 
+    <!-- ================================================= -->
     <!-- FIREBASE + RAZORPAY PAYMENT LOGIC -->
+    <!-- ================================================= -->
 
     <script type="module">
 
@@ -943,11 +1082,13 @@
             onAuthStateChanged
         } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
+
         // CONFIGURATION
 
         const PAYMENT_SERVER = "http://localhost:5000";
 
         const plans = {
+
             Pro: {
                 name: "VectorRAG Pro",
                 amount: 299
@@ -957,7 +1098,9 @@
                 name: "VectorRAG Plus",
                 amount: 999
             }
+
         };
+
 
         // ELEMENTS
 
@@ -969,17 +1112,23 @@
         const payButton = document.getElementById("payButton");
         const message = document.getElementById("message");
 
+
         // MESSAGE HANDLER
 
         function showMessage(text, type = "info") {
+
             message.textContent = text;
             message.className = `message show ${type}`;
+
         }
 
         function clearMessage() {
+
             message.textContent = "";
             message.className = "message";
+
         }
+
 
         // SELECTED PLAN
 
@@ -988,6 +1137,7 @@
         const plan = plans[selectedPlan];
 
         if (!plan) {
+
             planName.textContent = "Invalid Plan";
             planPrice.textContent = "—";
             subtotal.textContent = "—";
@@ -998,7 +1148,9 @@
                 "Please return to the subscription page and select a valid plan.",
                 "error"
             );
+
         } else {
+
             planName.textContent = plan.name;
 
             planPrice.innerHTML =
@@ -1009,13 +1161,16 @@
 
             totalPrice.textContent =
                 `₹${plan.amount.toLocaleString("en-IN")}`;
+
         }
+
 
         // FIREBASE AUTHENTICATION
 
         onAuthStateChanged(auth, async (user) => {
 
             if (!user) {
+
                 customerEmail.textContent = "Not signed in";
                 payButton.disabled = true;
                 payButton.textContent = "Sign In Required";
@@ -1026,9 +1181,11 @@
                 );
 
                 return;
+
             }
 
             if (!user.emailVerified) {
+
                 customerEmail.textContent =
                     user.email || "Unverified account";
 
@@ -1041,6 +1198,7 @@
                 );
 
                 return;
+
             }
 
             if (!plan) return;
@@ -1052,7 +1210,9 @@
                 `Pay ₹${plan.amount.toLocaleString("en-IN")}`;
 
             clearMessage();
+
         });
+
 
         // CREATE ORDER AND OPEN RAZORPAY
 
@@ -1061,12 +1221,14 @@
             const user = auth.currentUser;
 
             if (!user || !user.emailVerified || !plan) {
+
                 showMessage(
                     "Please sign in with a verified email address.",
                     "error"
                 );
 
                 return;
+
             }
 
             try {
@@ -1076,9 +1238,11 @@
 
                 clearMessage();
 
+
                 // GET FIREBASE AUTHENTICATION TOKEN
 
                 const idToken = await user.getIdToken();
+
 
                 // CREATE RAZORPAY ORDER
 
@@ -1101,11 +1265,14 @@
                 const orderData = await response.json();
 
                 if (!response.ok || !orderData.success) {
+
                     throw new Error(
                         orderData.message ||
                         "Unable to create payment order."
                     );
+
                 }
+
 
                 // RAZORPAY CHECKOUT OPTIONS
 
@@ -1127,6 +1294,7 @@
                         color: "#8d5bc4"
                     },
 
+
                     // PAYMENT SUCCESS HANDLER
 
                     handler: async function (paymentResponse) {
@@ -1141,6 +1309,7 @@
                                 "info"
                             );
 
+
                             const verificationResponse = await fetch(
                                 `${PAYMENT_SERVER}/api/payment/verify-payment`,
                                 {
@@ -1152,6 +1321,7 @@
                                     },
 
                                     body: JSON.stringify({
+
                                         razorpay_order_id:
                                             paymentResponse.razorpay_order_id,
 
@@ -1162,9 +1332,11 @@
                                             paymentResponse.razorpay_signature,
 
                                         plan: selectedPlan
+
                                     })
                                 }
                             );
+
 
                             const verificationData =
                                 await verificationResponse.json();
@@ -1173,11 +1345,14 @@
                                 !verificationResponse.ok ||
                                 !verificationData.success
                             ) {
+
                                 throw new Error(
                                     verificationData.message ||
                                     "Payment verification failed."
                                 );
+
                             }
+
 
                             showMessage(
                                 "Payment successful! Your payment has been verified successfully.",
@@ -1198,12 +1373,16 @@
 
                             payButton.disabled = true;
                             payButton.textContent = "Contact Support";
+
                         }
+
                     },
+
 
                     // RAZORPAY MODAL CLOSED
 
                     modal: {
+
                         ondismiss: function () {
 
                             payButton.disabled = false;
@@ -1215,13 +1394,18 @@
                                 "Payment window closed. You can try again whenever you're ready.",
                                 "info"
                             );
+
                         }
+
                     }
+
                 };
+
 
                 // OPEN RAZORPAY
 
                 const razorpay = new Razorpay(options);
+
 
                 // PAYMENT FAILURE HANDLER
 
@@ -1239,6 +1423,7 @@
 
                     payButton.textContent =
                         `Pay ₹${plan.amount.toLocaleString("en-IN")}`;
+
                 });
 
                 razorpay.open();
@@ -1257,8 +1442,11 @@
 
                 payButton.textContent =
                     `Pay ₹${plan.amount.toLocaleString("en-IN")}`;
+
             }
+
         });
+
 
         // INITIALIZATION
 
@@ -1267,4 +1455,5 @@
     </script>
 
 </body>
+
 </html>

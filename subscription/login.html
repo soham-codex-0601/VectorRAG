@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
@@ -7,6 +8,11 @@
 
     <title>VectorRAG | Login</title>
 
+    <meta name="description"
+        content="Sign in to your VectorRAG account to access intelligent AI response verification.">
+
+    <meta name="theme-color" content="#0b0b0f">
+
     <link rel="stylesheet" href="auth.css">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,6 +20,40 @@
 
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
         rel="stylesheet">
+
+    <style>
+        /* BRANDING IMAGES */
+
+        .brand-image {
+            display: block;
+            width: 210px;
+            max-width: 100%;
+            height: 65px;
+            object-fit: contain;
+            object-position: left center;
+        }
+
+        .form-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .form-brand-icon {
+            display: block;
+            width: 42px;
+            height: 42px;
+            object-fit: contain;
+        }
+
+        @media (max-width: 500px) {
+            .brand-image {
+                width: 175px;
+                height: 55px;
+            }
+        }
+    </style>
 </head>
 
 <body>
@@ -25,12 +65,13 @@
         <div class="auth-info">
 
             <a href="index.html" class="brand">
-                <div class="brand-logo">V</div>
 
-                <div>
-                    <h2>Vector<span>RAG</span></h2>
-                    <p>AI Response Verification</p>
-                </div>
+                <img
+                    src="../extension/assets/branding/brand-horizontal.png"
+                    alt="VectorRAG"
+                    class="brand-image"
+                >
+
             </a>
 
             <div class="info-content">
@@ -49,9 +90,13 @@
                 </p>
 
                 <div class="info-features">
+
                     <div>✓ Verify AI-generated responses</div>
+
                     <div>✓ Discover trusted sources</div>
+
                     <div>✓ Track your subscription</div>
+
                 </div>
 
             </div>
@@ -73,9 +118,20 @@
                     ← Back to Subscription
                 </a>
 
+
+                <!-- FORM HEADING -->
+
                 <div class="form-heading">
 
-                    <div class="form-icon">✦</div>
+                    <div class="form-icon">
+
+                        <img
+                            src="../extension/assets/branding/logo-icon.png"
+                            alt="VectorRAG Logo"
+                            class="form-brand-icon"
+                        >
+
+                    </div>
 
                     <h2>Welcome Back!</h2>
 
@@ -90,9 +146,13 @@
 
                 <form id="loginForm">
 
+                    <!-- EMAIL -->
+
                     <div class="form-group">
 
-                        <label for="email">Email Address</label>
+                        <label for="email">
+                            Email Address
+                        </label>
 
                         <input
                             type="email"
@@ -105,9 +165,13 @@
                     </div>
 
 
+                    <!-- PASSWORD -->
+
                     <div class="form-group">
 
-                        <label for="password">Password</label>
+                        <label for="password">
+                            Password
+                        </label>
 
                         <div class="password-wrapper">
 
@@ -132,11 +196,19 @@
                     </div>
 
 
+                    <!-- FORM OPTIONS -->
+
                     <div class="form-options">
 
                         <label class="remember-label">
-                            <input type="checkbox" id="rememberMe">
+
+                            <input
+                                type="checkbox"
+                                id="rememberMe"
+                            >
+
                             Remember me
+
                         </label>
 
                         <a href="#" id="forgotPassword">
@@ -146,30 +218,62 @@
                     </div>
 
 
-                    <p class="form-message" id="formMessage"></p>
+                    <!-- FORM MESSAGE -->
+
+                    <p
+                        class="form-message"
+                        id="formMessage"
+                        aria-live="polite"
+                    ></p>
 
 
-                    <button type="submit" class="auth-submit">
+                    <!-- SUBMIT BUTTON -->
+
+                    <button
+                        type="submit"
+                        class="auth-submit"
+                    >
                         Sign In <span>→</span>
                     </button>
 
                 </form>
 
 
+                <!-- DIVIDER -->
+
                 <div class="auth-divider">
+
                     <span>NEW TO VECTORRAG?</span>
+
                 </div>
 
 
-                <a href="register.html" class="secondary-button">
+                <!-- REGISTER LINK -->
+
+                <a
+                    href="register.html"
+                    class="secondary-button"
+                >
                     Create an Account
                 </a>
 
 
+                <!-- TERMS -->
+
                 <p class="terms-text">
+
                     By continuing, you agree to our
-                    <a href="#">Terms of Service</a> and
-                    <a href="#">Privacy Policy</a>.
+
+                    <a href="#">
+                        Terms of Service
+                    </a>
+
+                    and
+
+                    <a href="#">
+                        Privacy Policy
+                    </a>.
+
                 </p>
 
             </div>
@@ -178,8 +282,15 @@
 
     </div>
 
-<script src="auth.js"></script>
-<script type="module" src="firebase-login.js"></script>
+
+    <!-- EXISTING JAVASCRIPT FILES -->
+
+    <script src="auth.js"></script>
+
+    <script
+        type="module"
+        src="firebase-login.js"
+    ></script>
 
 </body>
 
